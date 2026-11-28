@@ -362,6 +362,42 @@ export type KnowledgeDocument = {
   created_at: string;
   updated_at: string;
 };
+export type WebsiteKnowledgeSource = {
+  id: string;
+  display_name: string;
+  origin: string;
+  verification_method: 'DNS_TXT' | 'FILE';
+  status:
+    | 'PENDING_VERIFICATION'
+    | 'VERIFIED'
+    | 'AUTHORIZED'
+    | 'FAILED'
+    | 'REVOKED'
+    | 'ARCHIVED';
+  verified_at: string | null;
+  authorized_at: string | null;
+  authorization_version: number;
+  last_crawl_at: string | null;
+  last_successful_refresh_at: string | null;
+  page_count: number;
+  published_count: number;
+  created_at: string;
+};
+export type WebsiteKnowledgePage = {
+  id: string;
+  canonical_url: string;
+  depth: number;
+  selected: boolean;
+  status: string;
+  title: string;
+  content_preview: string | null;
+  document_id: string;
+  document_status: string;
+  revision_id: string | null;
+  content_checksum: string | null;
+  fetched_at: string | null;
+  review_status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | null;
+};
 export type KnowledgeIndexStatus = {
   generation_id: string;
   status:
@@ -797,11 +833,18 @@ export const api = {
       aiActivationIsSeparate: boolean;
       websiteWidgetInstallationVerificationAvailable: boolean;
     }>(`/merchant/businesses/${encodeURIComponent(id)}/commercial/readiness`),
-  acceptCommercialOffer: (businessId: string, offerId: string, requestKey: string) =>
-    request(`/merchant/businesses/${encodeURIComponent(businessId)}/commercial/offers/${encodeURIComponent(offerId)}/accept`, {
-      method: 'POST',
-      body: JSON.stringify({ requestKey }),
-    }),
+  acceptCommercialOffer: (
+    businessId: string,
+    offerId: string,
+    requestKey: string,
+  ) =>
+    request(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/commercial/offers/${encodeURIComponent(offerId)}/accept`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ requestKey }),
+      },
+    ),
   team: (
     id: string,
     status = 'active',
@@ -1159,6 +1202,109 @@ export const api = {
   knowledgeDocuments: (businessId: string) =>
     request<KnowledgeDocument[]>(
       `/merchant/businesses/${encodeURIComponent(businessId)}/knowledge-documents`,
+    ),
+  websiteKnowledgeSources: (businessId: string) =>
+    request<WebsiteKnowledgeSource[]>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources`,
+    ),
+  createWebsiteKnowledgeSource: (
+    businessId: string,
+    body: {
+      displayName: string;
+      url: string;
+      verificationMethod: 'DNS_TXT' | 'FILE';
+    },
+  ) =>
+    request<
+      WebsiteKnowledgeSource & {
+        verification: {
+          type: string;
+          name?: string;
+          url?: string;
+          value: string;
+        };
+      }
+    >(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  verifyWebsiteKnowledgeSource: (
+    businessId: string,
+    sourceId: string,
+    challenge: string,
+  ) =>
+    request<{ status: string }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/verify`,
+      { method: 'POST', body: JSON.stringify({ challenge }) },
+    ),
+  renewWebsiteKnowledgeChallenge: (businessId: string, sourceId: string) =>
+    request<{
+      verification: {
+        type: string;
+        name?: string;
+        url?: string;
+        value: string;
+      };
+    }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/challenge`,
+      { method: 'POST' },
+    ),
+  authorizeWebsiteKnowledgeSource: (
+    businessId: string,
+    sourceId: string,
+    body: {
+      confirmPermission: boolean;
+      includePaths: string[];
+      excludePaths: string[];
+    },
+  ) =>
+    request<{ status: string }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/authorize`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  crawlWebsiteKnowledgeSource: (
+    businessId: string,
+    sourceId: string,
+    urls: string[],
+    discoverSitemap: boolean,
+    key: string,
+    mode: 'DISCOVER' | 'CRAWL' = 'DISCOVER',
+  ) =>
+    request<{ id: string; status: string }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/crawl`,
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': key },
+        body: JSON.stringify({ urls, discoverSitemap, mode }),
+      },
+    ),
+  websiteKnowledgePages: (businessId: string, sourceId: string) =>
+    request<WebsiteKnowledgePage[]>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/pages`,
+    ),
+  selectWebsiteKnowledgePage: (
+    businessId: string,
+    sourceId: string,
+    pageId: string,
+    selected: boolean,
+  ) =>
+    request<{ selected: boolean }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/pages/${encodeURIComponent(pageId)}`,
+      { method: 'PATCH', body: JSON.stringify({ selected }) },
+    ),
+  publishWebsiteKnowledgePage: (
+    businessId: string,
+    sourceId: string,
+    pageId: string,
+  ) =>
+    request<{ status: string }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/pages/${encodeURIComponent(pageId)}/publish`,
+      { method: 'POST' },
+    ),
+  revokeWebsiteKnowledgeSource: (businessId: string, sourceId: string) =>
+    request<{ revoked: boolean }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/website-knowledge/sources/${encodeURIComponent(sourceId)}/revoke`,
+      { method: 'POST' },
     ),
   createKnowledgeDocumentUpload: (
     businessId: string,

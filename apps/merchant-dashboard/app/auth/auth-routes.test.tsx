@@ -202,12 +202,14 @@ describe('merchant OIDC route bridge', () => {
 });
 
 describe('merchant email/password same-origin bridge', () => {
-  it('allows localhost when it is explicitly listed alongside the HTTPS dashboard origin', async () => {
+  it.each(['http://localhost:3001', 'http://localhost:3003'])(
+    'allows localhost origin %s when explicitly listed alongside the HTTPS dashboard origin',
+    async (localOrigin) => {
     vi.stubEnv('KLEVA_BACKEND_ORIGIN', 'http://localhost:3000');
     vi.stubEnv('DASHBOARD_PUBLIC_ORIGIN', 'https://merchant-preview.ngrok-free.app');
     vi.stubEnv(
       'DASHBOARD_ALLOWED_ORIGINS',
-      'http://localhost:3001,https://merchant-preview.ngrok-free.app',
+      `${localOrigin},https://merchant-preview.ngrok-free.app`,
     );
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json({ nextPath: '/dashboard' }),
@@ -215,10 +217,10 @@ describe('merchant email/password same-origin bridge', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const response = await authPost(
-      new NextRequest('http://localhost:3001/api/auth/login/password', {
+      new NextRequest(`${localOrigin}/api/auth/login/password`, {
         method: 'POST',
         headers: {
-          origin: 'http://localhost:3001',
+          origin: localOrigin,
           'content-type': 'application/json',
         },
         body: JSON.stringify({ email: 'merchant@example.test', password: 'secret' }),
@@ -228,8 +230,9 @@ describe('merchant email/password same-origin bridge', () => {
 
     expect(response.status).toBe(200);
     const [, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
-    expect(new Headers(init.headers).get('origin')).toBe('http://localhost:3001');
-  });
+    expect(new Headers(init.headers).get('origin')).toBe(localOrigin);
+    },
+  );
 
   it.each([
     {

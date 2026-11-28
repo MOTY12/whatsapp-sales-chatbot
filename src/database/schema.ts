@@ -88,6 +88,8 @@ import { DurableWhatsAppProvisioning1760000000035 } from './migrations/176000000
 import { MerchantAnalytics1760000000036 } from './migrations/1760000000036-MerchantAnalytics';
 import { LearningEvaluationRevisionFence1760000000037 } from './migrations/1760000000037-LearningEvaluationRevisionFence';
 import { CommercialPilot1760000000038 } from './migrations/1760000000038-CommercialPilot';
+import { PlatformAdminReadOnly1760000000039 } from './migrations/1760000000039-PlatformAdminReadOnly';
+import { WebsiteKnowledgeCrawling1760000000040 } from './migrations/1760000000040-WebsiteKnowledgeCrawling';
 
 export const databaseEntities = [
   Business,
@@ -174,4 +176,6 @@ export const databaseMigrations = [
   MerchantAnalytics1760000000036,
   LearningEvaluationRevisionFence1760000000037,
   CommercialPilot1760000000038,
+  PlatformAdminReadOnly1760000000039,
+  WebsiteKnowledgeCrawling1760000000040,
 ];

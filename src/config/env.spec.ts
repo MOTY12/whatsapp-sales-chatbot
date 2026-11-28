@@ -6,11 +6,13 @@ import {
   merchantAuthConfig,
   merchantEmailAuthConfig,
   oidcEnvironmentDiagnostics,
+  platformAdminConfig,
   redisConfig,
   usageConfig,
   whatsappCredentialConfig,
   whatsappSignupRuntimeConfig,
   websiteAbuseConfig,
+  websiteKnowledgeConfig,
 } from './env';
 
 const database = {
@@ -28,6 +30,43 @@ const meta = {
 };
 
 describe('environment configuration', () => {
+  it('validates the separate platform-admin origin, callback and exact CSRF origins', () => {
+    expect(platformAdminConfig({})).toBeUndefined();
+    expect(
+      platformAdminConfig({
+        PLATFORM_ADMIN_PUBLIC_ORIGIN: 'http://localhost:3004',
+        PLATFORM_ADMIN_REDIRECT_URI:
+          'http://localhost:3004/platform/admin/auth/callback',
+        PLATFORM_ADMIN_ALLOWED_ORIGINS:
+          'http://localhost:3005,https://admin.example.test',
+      }),
+    ).toMatchObject({
+      publicOrigin: 'http://localhost:3004',
+      redirect: new URL('http://localhost:3004/platform/admin/auth/callback'),
+      allowedOrigins: [
+        'http://localhost:3004',
+        'http://localhost:3005',
+        'https://admin.example.test',
+      ],
+      secureCookies: false,
+    });
+    expect(() =>
+      platformAdminConfig({
+        PLATFORM_ADMIN_PUBLIC_ORIGIN: 'http://localhost:3004',
+        PLATFORM_ADMIN_REDIRECT_URI: 'http://localhost:3004/auth/callback',
+      }),
+    ).toThrow('PLATFORM_ADMIN_REDIRECT_URI');
+    expect(() =>
+      platformAdminConfig({
+        NODE_ENV: 'production',
+        PLATFORM_ADMIN_PUBLIC_ORIGIN: 'https://admin.example.test',
+        PLATFORM_ADMIN_REDIRECT_URI:
+          'https://admin.example.test/platform/admin/auth/callback',
+        PLATFORM_ADMIN_ALLOWED_ORIGINS: 'http://localhost:3005',
+      }),
+    ).toThrow('PLATFORM_ADMIN_ALLOWED_ORIGINS');
+  });
+
   it('keeps AI responses disabled by default and validates enabled credentials and timeouts', () => {
     expect(aiConfig({}).enabled).toBe(false);
     expect(
@@ -390,5 +429,24 @@ describe('environment configuration', () => {
     expect(() =>
       websiteAbuseConfig({ WEBSITE_TRUSTED_PROXY_IPS: '127.0.0.1/8' }),
     ).toThrow('WEBSITE_TRUSTED_PROXY_IPS');
+  });
+
+  it('keeps website crawling disabled by default and bounds crawl resources', () => {
+    expect(websiteKnowledgeConfig({})).toMatchObject({
+      enabled: false,
+      maxPages: 50,
+      maxDepth: 3,
+      maxRedirects: 5,
+      requestTimeoutMs: 10000,
+      maxResponseBytes: 2097152,
+      maxTotalBytes: 20971520,
+      concurrencyPerOrigin: 1,
+    });
+    expect(() =>
+      websiteKnowledgeConfig({ WEBSITE_CRAWL_MAX_PAGES: '101' }),
+    ).toThrow('WEBSITE_CRAWL_MAX_PAGES');
+    expect(() =>
+      websiteKnowledgeConfig({ WEBSITE_CRAWL_REQUEST_TIMEOUT_MS: '999' }),
+    ).toThrow('WEBSITE_CRAWL_REQUEST_TIMEOUT_MS');
   });
 });

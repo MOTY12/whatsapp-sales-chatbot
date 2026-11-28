@@ -600,6 +600,90 @@ export function knowledgeIndexConfig(env = process.env) {
   };
 }
 
+export function websiteKnowledgeConfig(env = process.env) {
+  const integer = (
+    name: string,
+    fallback: number,
+    min: number,
+    max: number,
+  ) => {
+    const raw = env[name]?.trim();
+    if (!raw) return fallback;
+    const value = Number(raw);
+    if (
+      !/^\d+$/.test(raw) ||
+      !Number.isInteger(value) ||
+      value < min ||
+      value > max
+    )
+      throw new Error(`${name} must be an integer from ${min} to ${max}.`);
+    return value;
+  };
+  return {
+    enabled: flag(env, 'WEBSITE_KNOWLEDGE_ENABLED', false),
+    maxPages: integer('WEBSITE_CRAWL_MAX_PAGES', 50, 1, 100),
+    maxDepth: integer('WEBSITE_CRAWL_MAX_DEPTH', 3, 0, 5),
+    maxRedirects: integer('WEBSITE_CRAWL_MAX_REDIRECTS', 5, 0, 8),
+    requestTimeoutMs: integer(
+      'WEBSITE_CRAWL_REQUEST_TIMEOUT_MS',
+      10000,
+      1000,
+      30000,
+    ),
+    maxResponseBytes: integer(
+      'WEBSITE_CRAWL_MAX_RESPONSE_BYTES',
+      2097152,
+      16384,
+      5242880,
+    ),
+    maxTotalBytes: integer(
+      'WEBSITE_CRAWL_MAX_TOTAL_BYTES',
+      20971520,
+      1048576,
+      104857600,
+    ),
+    maxExtractedCharacters: integer(
+      'WEBSITE_CRAWL_MAX_EXTRACTED_CHARACTERS',
+      500000,
+      10000,
+      1000000,
+    ),
+    maxDurationMs: integer(
+      'WEBSITE_CRAWL_MAX_DURATION_MS',
+      300000,
+      10000,
+      900000,
+    ),
+    maxDiscoveredUrls: integer(
+      'WEBSITE_CRAWL_MAX_DISCOVERED_URLS',
+      250,
+      10,
+      1000,
+    ),
+    maxSitemapBytes: integer(
+      'WEBSITE_CRAWL_MAX_SITEMAP_BYTES',
+      1048576,
+      4096,
+      5242880,
+    ),
+    maxSitemapDepth: integer('WEBSITE_CRAWL_MAX_SITEMAP_DEPTH', 2, 0, 4),
+    maxRefreshHours: integer('WEBSITE_CRAWL_MIN_REFRESH_HOURS', 24, 1, 720),
+    minRequestIntervalMs: integer(
+      'WEBSITE_CRAWL_MIN_REQUEST_INTERVAL_MS',
+      1000,
+      100,
+      30000,
+    ),
+    concurrencyPerOrigin: integer(
+      'WEBSITE_CRAWL_CONCURRENCY_PER_ORIGIN',
+      1,
+      1,
+      1,
+    ),
+    globalConcurrency: integer('WEBSITE_CRAWL_GLOBAL_CONCURRENCY', 5, 1, 20),
+  };
+}
+
 export function aiConfig(env = process.env) {
   const enabled = aiResponsesEnabled(env);
   const apiKey = env.OPENAI_API_KEY?.trim();
@@ -927,6 +1011,82 @@ export function merchantAuthConfig(env = process.env) {
       DATABASE_PASSWORD: databaseValues.MERCHANT_DATABASE_PASSWORD,
       DATABASE_LOGGING: 'false',
     }),
+  };
+}
+
+export function platformAdminConfig(env = process.env) {
+  const publicValue = env.PLATFORM_ADMIN_PUBLIC_ORIGIN?.trim();
+  const redirectValue = env.PLATFORM_ADMIN_REDIRECT_URI?.trim();
+  if (!publicValue && !redirectValue) return undefined;
+  if (!publicValue || !redirectValue)
+    throw new Error(
+      'PLATFORM_ADMIN_PUBLIC_ORIGIN and PLATFORM_ADMIN_REDIRECT_URI must be configured together.',
+    );
+  const production = applicationEnvironment(env) === 'production';
+  const protocols = production ? ['https:'] : ['http:', 'https:'];
+  const publicOrigin = validatedUrl(
+    publicValue,
+    'PLATFORM_ADMIN_PUBLIC_ORIGIN',
+    protocols,
+  );
+  const redirect = validatedUrl(
+    redirectValue,
+    'PLATFORM_ADMIN_REDIRECT_URI',
+    protocols,
+  );
+  const localHosts = ['localhost', '127.0.0.1', '[::1]'];
+  for (const url of [publicOrigin, redirect]) {
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.protocol === 'http:' && !localHosts.includes(url.hostname))
+    ) {
+      throw new Error(
+        'Platform admin URLs must use HTTPS or local development HTTP without credentials, query strings or fragments.',
+      );
+    }
+  }
+  if (
+    publicOrigin.pathname !== '/' ||
+    redirect.pathname !== '/platform/admin/auth/callback' ||
+    publicOrigin.origin !== redirect.origin
+  ) {
+    throw new Error(
+      'PLATFORM_ADMIN_REDIRECT_URI must be /platform/admin/auth/callback on PLATFORM_ADMIN_PUBLIC_ORIGIN.',
+    );
+  }
+  const additional = (env.PLATFORM_ADMIN_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const allowedOrigins = new Set([publicOrigin.origin]);
+  for (const value of additional) {
+    const url = validatedUrl(
+      value,
+      'PLATFORM_ADMIN_ALLOWED_ORIGINS',
+      protocols,
+    );
+    if (
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      (url.protocol === 'http:' && !localHosts.includes(url.hostname))
+    ) {
+      throw new Error(
+        'PLATFORM_ADMIN_ALLOWED_ORIGINS must contain exact HTTPS or local development origins.',
+      );
+    }
+    allowedOrigins.add(url.origin);
+  }
+  return {
+    publicOrigin: publicOrigin.origin,
+    redirect,
+    secureCookies: production || publicOrigin.protocol === 'https:',
+    allowedOrigins: [...allowedOrigins],
   };
 }
 

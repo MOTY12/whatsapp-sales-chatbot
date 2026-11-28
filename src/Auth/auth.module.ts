@@ -54,6 +54,14 @@ import {
   MERCHANT_TEAM_CONFIG,
   MerchantTeamService,
 } from './merchant-team.service';
+import {
+  PlatformAdminController,
+  PlatformAdminCsrfGuard,
+  PlatformAdminSessionGuard,
+} from './platform-admin.controller';
+import { PlatformAdminService } from './platform-admin.service';
+import { WebsiteKnowledgeController } from '../knowledge/website/website-knowledge.controller';
+import { WebsiteKnowledgeService } from '../knowledge/website/website-knowledge.service';
 
 @Module({
   imports: [
@@ -84,6 +92,8 @@ import {
     KnowledgeDocumentController,
     MerchantTeamController,
     MerchantInvitationController,
+    PlatformAdminController,
+    WebsiteKnowledgeController,
   ],
   providers: [
     { provide: MERCHANT_AUTH_CONFIG, useFactory: () => merchantAuthConfig() },
@@ -105,11 +115,15 @@ import {
     MerchantLearningService,
     MerchantWebsiteWidgetService,
     MerchantTeamService,
+    PlatformAdminService,
+    WebsiteKnowledgeService,
     { provide: MERCHANT_TEAM_CONFIG, useFactory: () => merchantTeamConfig() },
     KnowledgeIndexingService,
     MetaWhatsAppVerifier,
     MerchantSessionGuard,
     MerchantCsrfGuard,
+    PlatformAdminSessionGuard,
+    PlatformAdminCsrfGuard,
   ],
   exports: [
     MerchantAccess,

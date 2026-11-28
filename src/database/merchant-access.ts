@@ -44,6 +44,11 @@ export const merchantPolicyTables = [
   'commercial_pilot_packages',
   'commercial_pilot_package_versions',
   'commercial_pilot_capacity',
+  'website_knowledge_sources',
+  'website_knowledge_pages',
+  'website_knowledge_revisions',
+  'website_knowledge_runs',
+  'website_knowledge_audit_events',
 ];
 
 const identityFunctions = [
@@ -194,6 +199,18 @@ export const websiteWidgetFunctions = [
   'kleva_website_widget_update(uuid,text,boolean,boolean,jsonb)',
   'kleva_website_widget_rotate(uuid,text)',
 ];
+export const websiteKnowledgeFunctions = [
+  'kleva_website_source_create(uuid,text,text,text,text)',
+  'kleva_website_source_verification_info(uuid)',
+  'kleva_website_source_challenge_rotate(uuid,text)',
+  'kleva_website_source_authorize(uuid,jsonb,jsonb,text)',
+  'kleva_website_source_list()',
+  'kleva_website_crawl_start(uuid,uuid,jsonb,boolean,text,integer)',
+  'kleva_website_page_list(uuid)',
+  'kleva_website_page_select(uuid,uuid,boolean)',
+  'kleva_website_page_publish(uuid,uuid)',
+  'kleva_website_source_revoke(uuid)',
+];
 export const policyFunctions = [
   'kleva_current_account()',
   'kleva_current_role()',
@@ -226,7 +243,7 @@ export async function grantMerchantAccess(
       `GRANT SELECT ("businessId", "accountId", role, status) ON public.business_members TO "${role}"`,
     );
     await manager.query(
-      `GRANT EXECUTE ON FUNCTION ${[...sessionFunctions, ...onboardingFunctions, ...secureWhatsAppFunctions, ...learningFunctions, ...teamFunctions, ...websiteWidgetFunctions, ...analyticsFunctions, ...commercialFunctions].map((fn) => `public.${fn}`).join(', ')} TO "${role}"`,
+      `GRANT EXECUTE ON FUNCTION ${[...sessionFunctions, ...onboardingFunctions, ...secureWhatsAppFunctions, ...learningFunctions, ...teamFunctions, ...websiteWidgetFunctions, ...websiteKnowledgeFunctions, ...analyticsFunctions, ...commercialFunctions].map((fn) => `public.${fn}`).join(', ')} TO "${role}"`,
     );
     await manager.query(
       `GRANT EXECUTE ON FUNCTION ${embeddedWhatsAppFunctions.map((fn) => `public.${fn}`).join(', ')} TO "${role}"`,

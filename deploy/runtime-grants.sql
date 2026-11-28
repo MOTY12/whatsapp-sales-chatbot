@@ -27,6 +27,12 @@ GRANT EXECUTE ON FUNCTION public.kleva_published_products(uuid) TO kleva_runtime
 GRANT EXECUTE ON FUNCTION public.kleva_search_published_knowledge(uuid,text,integer) TO kleva_runtime_app;
 GRANT SELECT, INSERT ON public.knowledge_gap_occurrences TO kleva_runtime_app;
 GRANT EXECUTE ON FUNCTION public.kleva_learning_gap_purge_expired() TO kleva_runtime_app;
+GRANT EXECUTE ON FUNCTION public.kleva_website_source_verify(uuid,boolean,text) TO kleva_runtime_app;
+GRANT EXECUTE ON FUNCTION public.kleva_website_crawl_job_read(uuid) TO kleva_runtime_app;
+GRANT EXECUTE ON FUNCTION public.kleva_website_page_discover(uuid,text,integer) TO kleva_runtime_app;
+GRANT EXECUTE ON FUNCTION public.kleva_website_crawl_queue(uuid) TO kleva_runtime_app;
+GRANT EXECUTE ON FUNCTION public.kleva_website_page_save(uuid,uuid,text,text,text,integer,text,text,integer,text) TO kleva_runtime_app;
+GRANT EXECUTE ON FUNCTION public.kleva_website_crawl_finish(uuid,text) TO kleva_runtime_app;
 
 DO $$
 DECLARE bad_role boolean;

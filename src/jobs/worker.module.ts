@@ -47,6 +47,7 @@ import { KnowledgeDocumentIngestionService } from '../knowledge/knowledge-docume
 import { KnowledgeIndexingWorkerService } from '../knowledge/knowledge-indexing.service';
 import { LearningEvaluationWorkerService } from '../learning/learning-evaluation-worker.service';
 import { KnowledgeGapRetentionService } from '../learning/knowledge-gap-retention.service';
+import { WebsiteCrawlWorkerService } from '../knowledge/website/website-crawl-worker.service';
 import { WhatsAppProvisioningService } from '../channels/secure-whatsapp/whatsapp-provisioning.service';
 import { CredentialCipherModule } from '../channels/secure-whatsapp/credential-cipher.module';
 import { MetaWhatsAppVerifier } from '../channels/secure-whatsapp/meta-verifier';
@@ -226,6 +227,7 @@ export class WorkerRuntime
         website: WebsiteChatService,
         knowledgeDocuments: KnowledgeDocumentIngestionService,
         knowledgeIndexing: KnowledgeIndexingWorkerService,
+        websiteKnowledge: WebsiteCrawlWorkerService,
         learningEvaluation: LearningEvaluationWorkerService,
         whatsappProvisioning: WhatsAppProvisioningService,
       ) =>
@@ -274,6 +276,10 @@ export class WorkerRuntime
             { execute: (operation) => knowledgeIndexing.execute(operation) },
           ],
           [
+            'knowledge.website.crawl',
+            { execute: (operation) => websiteKnowledge.execute(operation) },
+          ],
+          [
             'knowledge.learning.evaluate',
             { execute: (operation) => learningEvaluation.execute(operation) },
           ],
@@ -286,6 +292,7 @@ export class WorkerRuntime
         WebsiteChatService,
         KnowledgeDocumentIngestionService,
         KnowledgeIndexingWorkerService,
+        WebsiteCrawlWorkerService,
         LearningEvaluationWorkerService,
         WhatsAppProvisioningService,
       ],

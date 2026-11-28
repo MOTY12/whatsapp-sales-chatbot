@@ -8,6 +8,8 @@ import {
   EMBEDDING_PROVIDER,
 } from './embedding-provider';
 import { KnowledgeIndexingWorkerService } from './knowledge-indexing.service';
+import { WebsiteFetchPolicyService } from './website/website-fetch-policy.service';
+import { WebsiteCrawlWorkerService } from './website/website-crawl-worker.service';
 
 @Module({
   imports: [UsageModule],
@@ -18,12 +20,16 @@ import { KnowledgeIndexingWorkerService } from './knowledge-indexing.service';
     OpenAiEmbeddingProvider,
     { provide: EMBEDDING_PROVIDER, useExisting: OpenAiEmbeddingProvider },
     KnowledgeIndexingWorkerService,
+    WebsiteFetchPolicyService,
+    WebsiteCrawlWorkerService,
   ],
   exports: [
     KnowledgeRetrievalService,
     UnifiedKnowledgeRetrievalService,
     KnowledgeObjectStorage,
     KnowledgeIndexingWorkerService,
+    WebsiteFetchPolicyService,
+    WebsiteCrawlWorkerService,
   ],
 })
 export class KnowledgeModule {}

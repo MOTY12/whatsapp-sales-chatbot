@@ -470,6 +470,15 @@ V1 mapping and adaptation. Use the same merchant-approved publishing workflow. L
 - **Verify.** npm run test:integration -- learning-approval and npm --prefix apps/dashboard test -- learning.
 - **Done.** Not complete. Keep LEARNING-002 IN_PROGRESS until all listed acceptance tests and release checks pass.
 
+### PLATFORM-001 · Establish separate platform operator access · Medium
+
+- **Objective.** Provide a separately authenticated, least-privilege internal console without weakening individual PostgreSQL commercial authorization.
+- **Reuse and implementation.** Reuse the existing OIDC client and individually authorized commercial CLI; add a separate Next.js app, opaque operator sessions, explicit CLI provisioning and read-only platform views.
+- **Database and API.** Add forced-RLS operator/attempt/session/audit storage and narrow permission-checked read functions. Keep browser financial/commercial mutations disabled until a reviewed bridge can safely revalidate active operator sessions and preserve actor attribution.
+- **Security.** No public operator registration, email-domain trust, merchant-session reuse, browser PostgreSQL credentials, or shared-role commercial grants. Preserve CLI checks against `session_user`.
+- **Acceptance and verification.** OIDC state/nonce/PKCE, single-use callback, revocation, CSRF, permission checks, runtime function grants and directory pagination require disposable PostgreSQL and browser acceptance.
+- **Status.** Foundation in progress: separate sign-in, read-only overview/directory and CLI provisioning/revocation are implemented. Migration/RLS/browser verification and all commercial write workflows remain open. See [platform administration foundation](platform-administration.md).
+
 ### PILOT-001 · Prepare paid pilot and manual collection · Small
 
 - **Objective.** Prepare configurable commercial offers, owner acceptance, bounded capacity, manual invoice/payment reconciliation and auditable entitlements without changing existing WhatsApp activation gates.
@@ -480,7 +489,7 @@ V1 mapping and adaptation. Use the same merchant-approved publishing workflow. L
 - **Security.** Forced RLS, tenant-scoped keys, no merchant direct table access, separately granted operator capabilities, audit provenance, transactional payment reconciliation, and no secret or customer content in commercial records.
 - **Acceptance and required tests.** Disposable PostgreSQL tests verify website-only/WhatsApp-independent readiness, owner vs. employee/cross-tenant acceptance, immutable offer snapshots, invoice partial/full payments, overpayment rejection, entitlement idempotency, expiry and isolation. Real merchant acceptance, payment evidence, approved terms and expiry restrictions are separate release evidence.
 - **Verify.** `npm run test:integration -- --runInBand` against disposable PostgreSQL, backend and dashboard regression suites, lint/typecheck/build, then complete [commercial acceptance checklist](commercial-acceptance-checklist.md).
-- **Status.** Commercial data/API/merchant page/operator CLI foundation implemented and locally verified. IN_PROGRESS: no approved commercial terms, operator dashboard, notifications, suspend/renew workflow or approved service restriction policy; no real merchant/payment evidence. See [commercial pilot architecture](commercial-pilot.md).
+- **Status.** Commercial data/API/merchant page/operator CLI foundation implemented and locally verified; a restricted read-only platform admin directory is available through PLATFORM-001. IN_PROGRESS: no approved commercial terms, browser commercial/finance mutations, notifications, suspend/renew workflow or approved service restriction policy; no real merchant/payment evidence. See [commercial pilot architecture](commercial-pilot.md) and [platform administration foundation](platform-administration.md).
 - **Done.** Only after an authorized operator has approved terms and capacity, an actual merchant owner has accepted them, an invoice/payment rehearsal has been reconciled, support and expiry policies are approved, and applicable staging/release evidence is attached.
 
 ### OPS-002 · Enforce retention, deletion and restore controls · Medium
@@ -639,13 +648,13 @@ V1 mapping and adaptation. Paid WhatsApp pilot go/no-go. Require official accoun
 
 - **Objective.** Extend ingestion to explicit same-domain sources with bounded fetch and revision review.
 - **Reuse and likely changes.** Reuse knowledge source lifecycle, ingestion workers and publication → website source adapter.
-- **Implementation.** Extend ingestion to explicit same-domain sources with bounded fetch and revision review.
-- **Database and API.** Website consent, origin allowlist, fetch metadata and review date. Source authoring and reindex endpoints.
+- **Implementation.** Implemented as a gated, tenant-scoped website source lifecycle, ownership proof, explicit content authorization, bounded discovery, selected-page crawl, immutable draft revisions, explicit publication and revocation.
+- **Database and API.** Additive RLS tables and restricted SECURITY DEFINER functions; merchant APIs create/verify/authorize sources, queue idempotent outbox crawls, select/publish pages and revoke authorization. Published pages reuse the existing knowledge document and indexing pipeline.
 - **Dependencies.** QA-002, KNOWLEDGE-003. **External services.** Merchant authorization and test site.
-- **Security.** Domain ownership, DNS and redirect validation, network allowlists, rate and size bounds, prompt injection isolation.
-- **Acceptance and required tests.** Authorized pages index with provenance. Foreign origins, redirect abuse, stale or revoked sites cannot publish.
-- **Verify.** npm run test:integration -- authorized-website-ingestion, plus lint/build and applicable dashboard or provider contract checks.
-- **Done.** A bounded, authorized website source can be refreshed or revoked with preserved revision history.
+- **Security.** DNS TXT or origin-bound file proof, explicit content consent, exact-origin redirect policy, DNS-pinned HTTPS requests, private/reserved address rejection, robots compliance, distributed worker locks, bounded rate/size/time/page limits, no imported HTML rendering, and manual publication.
+- **Acceptance and required tests.** Unit and PostgreSQL integration coverage exercise URL policy, extraction, source authorization, tenant boundaries, durable/idempotent runs, publish-to-shared-retrieval and revocation. The PostgreSQL integration suite and real public staging-site validation remain release checks.
+- **Verify.** `npm test -- src/knowledge/website` plus `npm run test:integration -- --runTestsByPath test/integration/website-knowledge.spec.ts`, lint/build, and staging-site checks.
+- **Done.** A bounded, explicitly authorized website source can be discovered, selected, imported as drafts, published through shared retrieval, refreshed or revoked with prior revisions preserved. Launch remains gated by disposable database and staging validation.
 
 ### CATALOG-002 · Read authoritative price and inventory from one connector · Large
 
