@@ -180,6 +180,44 @@ export async function acceptCommercialOffer(form: FormData) {
   redirect(`/dashboard/commercial?businessId=${encodeURIComponent(businessId)}&result=accepted`);
 }
 
+export async function startBillingCheckout(form: FormData) {
+  const businessId = String(form.get('businessId') ?? '');
+  const invoiceId = String(form.get('invoiceId') ?? '');
+  const billingEmail = String(form.get('billingEmail') ?? '').trim();
+  if (
+    !/^[0-9a-f-]{36}$/i.test(businessId) ||
+    !/^[0-9a-f-]{36}$/i.test(invoiceId) ||
+    !/^[^\s@]{1,128}@[^\s@.]{1,63}(?:\.[^\s@.]{1,63})+$/.test(billingEmail)
+  )
+    redirect(
+      `/dashboard/commercial?businessId=${encodeURIComponent(businessId)}&checkout=error`,
+    );
+  try {
+    const intent = await api.billingCheckout(
+      businessId,
+      invoiceId,
+      randomUUID(),
+      billingEmail,
+    );
+    if (intent.status === 'CHECKOUT_READY' && intent.checkout_url)
+      redirect(intent.checkout_url);
+    redirect(
+      `/dashboard/commercial?businessId=${encodeURIComponent(businessId)}&checkout=${encodeURIComponent(intent.status.toLowerCase())}`,
+    );
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'digest' in error &&
+      String(error.digest).startsWith('NEXT_REDIRECT')
+    )
+      throw error;
+    redirect(
+      `/dashboard/commercial?businessId=${encodeURIComponent(businessId)}&checkout=error`,
+    );
+  }
+}
+
 export async function newBusinessKey() {
   return randomUUID();
 }

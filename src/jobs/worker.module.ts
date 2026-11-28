@@ -52,6 +52,8 @@ import { WhatsAppProvisioningService } from '../channels/secure-whatsapp/whatsap
 import { CredentialCipherModule } from '../channels/secure-whatsapp/credential-cipher.module';
 import { MetaWhatsAppVerifier } from '../channels/secure-whatsapp/meta-verifier';
 import { DatabaseModule } from '../database/database.module';
+import { PaystackWebhookProcessor } from '../billing/paystack-webhook-processor';
+import { PaystackProvider } from '../billing/providers/paystack.provider';
 
 export const OUTBOX_HANDLERS = Symbol('OUTBOX_HANDLERS');
 
@@ -216,6 +218,8 @@ export class WorkerRuntime
     WhatsAppResponseIntentDispatcher,
     KnowledgeDocumentIngestionService,
     WhatsAppProvisioningService,
+    PaystackWebhookProcessor,
+    PaystackProvider,
     MetaWhatsAppVerifier,
     {
       provide: OUTBOX_HANDLERS,
@@ -230,9 +234,14 @@ export class WorkerRuntime
         websiteKnowledge: WebsiteCrawlWorkerService,
         learningEvaluation: LearningEvaluationWorkerService,
         whatsappProvisioning: WhatsAppProvisioningService,
+        billing: PaystackWebhookProcessor,
       ) =>
         new Map<string, OutboxHandler>([
           [whatsappReceiptOperation, handoffWhatsAppReceipt],
+          [
+            'billing.paystack.reconcile',
+            { execute: (operation) => billing.execute(operation) },
+          ],
           [
             'whatsapp.connection.provision',
             { execute: (operation) => whatsappProvisioning.execute(operation) },
@@ -295,6 +304,7 @@ export class WorkerRuntime
         WebsiteCrawlWorkerService,
         LearningEvaluationWorkerService,
         WhatsAppProvisioningService,
+        PaystackWebhookProcessor,
       ],
     },
   ],

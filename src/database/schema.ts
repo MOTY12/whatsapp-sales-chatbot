@@ -90,6 +90,7 @@ import { LearningEvaluationRevisionFence1760000000037 } from './migrations/17600
 import { CommercialPilot1760000000038 } from './migrations/1760000000038-CommercialPilot';
 import { PlatformAdminReadOnly1760000000039 } from './migrations/1760000000039-PlatformAdminReadOnly';
 import { WebsiteKnowledgeCrawling1760000000040 } from './migrations/1760000000040-WebsiteKnowledgeCrawling';
+import { PaystackBilling1760000000041 } from './migrations/1760000000041-PaystackBilling';
 
 export const databaseEntities = [
   Business,
@@ -178,4 +179,5 @@ export const databaseMigrations = [
   CommercialPilot1760000000038,
   PlatformAdminReadOnly1760000000039,
   WebsiteKnowledgeCrawling1760000000040,
+  PaystackBilling1760000000041,
 ];

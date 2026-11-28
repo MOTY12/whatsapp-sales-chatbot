@@ -1,6 +1,11 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
-import { databaseConfig, logLevelsConfig, workerConfig } from './config/env';
+import {
+  billingConfig,
+  databaseConfig,
+  logLevelsConfig,
+  workerConfig,
+} from './config/env';
 import { ApplicationLogger } from './config/logging';
 import { redisOptions } from './jobs/queue';
 import { WorkerModule } from './jobs/worker.module';
@@ -10,6 +15,7 @@ async function bootstrap() {
   try {
     databaseConfig();
     redisOptions(workerConfig().redis);
+    billingConfig();
     levels = logLevelsConfig();
   } catch (error) {
     console.error(

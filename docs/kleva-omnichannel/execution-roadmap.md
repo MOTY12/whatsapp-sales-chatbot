@@ -636,8 +636,8 @@ V1 mapping and adaptation. Paid WhatsApp pilot go/no-go. Require official accoun
 
 - **Objective.** Turn pilot pricing and usage ledgers into controlled invoices and optional prepaid top-ups.
 - **Reuse and likely changes.** Reuse meter and manual invoice records → billing service and owner usage screens.
-- **Implementation.** Turn pilot pricing and usage ledgers into controlled invoices and optional prepaid top-ups.
-- **Database and API.** Subscription, invoice and adjustment events. Owner billing endpoints.
+- **Implementation.** In progress: a feature-gated Paystack hosted-checkout and verified reconciliation slice now uses existing issued invoices, payment ledger, audit events and durable outbox. Full plans, subscriptions, renewal, usage billing and top-ups remain unimplemented; see [billing foundation](hybrid-subscription-billing.md).
+- **Database and API.** Additive payment-intent/webhook receipt records and owner checkout/status routes are implemented. Subscription, invoice generation and adjustment events remain future work.
 - **Dependencies.** QA-002, PILOT-001, METER-001. **External services.** Billing/collection provider, tax and pricing review.
 - **Security.** Separate merchant payments, verify webhook, enforce approved cap and avoid duplicate charges.
 - **Acceptance and required tests.** Invoice reconciles with ledger, duplicate provider notifications are idempotent and prepaid limits hold.

@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { BusinessPicker } from '@/components/business-picker';
 import { ApiError, api } from '@/lib/api';
-import { acceptCommercialOffer } from '../actions';
+import { acceptCommercialOffer, startBillingCheckout } from '../actions';
 import styles from './commercial.module.css';
 
 function date(value: string | null | undefined) {
@@ -11,7 +11,11 @@ function date(value: string | null | undefined) {
 export default async function CommercialPage({
   searchParams,
 }: {
-  searchParams: Promise<{ businessId?: string; result?: string }>;
+  searchParams: Promise<{
+    businessId?: string;
+    result?: string;
+    checkout?: string;
+  }>;
 }) {
   const search = await searchParams;
   let identity;
@@ -43,11 +47,17 @@ export default async function CommercialPage({
   const business = await api.business(member.businessId);
   let account;
   let readiness;
+  let billingStatus = {
+    automatedCheckoutEnabled: false,
+    recurringBillingEnabled: false,
+    prepaidTopupsEnabled: false,
+  };
   let error: string | null = null;
   try {
-    [account, readiness] = await Promise.all([
+    [account, readiness, billingStatus] = await Promise.all([
       api.commercial(member.businessId),
       api.commercialReadiness(member.businessId),
+      api.billingStatus(member.businessId),
     ]);
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 401)
@@ -95,6 +105,18 @@ export default async function CommercialPage({
         <p className="error-banner" role="alert">
           The offer could not be accepted. Refresh and confirm it is still
           available.
+        </p>
+      )}
+      {search.checkout && ['error', 'uncertain'].includes(search.checkout) && (
+        <p
+          className={
+            search.checkout === 'error' ? 'error-banner' : 'success-banner'
+          }
+          role={search.checkout === 'error' ? 'alert' : 'status'}
+        >
+          {search.checkout === 'error'
+            ? 'Checkout could not be started. Review the invoice and try again.'
+            : 'Checkout status needs review. Refresh this page before retrying to avoid duplicate payment attempts.'}
         </p>
       )}
       {error ? (
@@ -253,6 +275,7 @@ export default async function CommercialPage({
                       <th>Paid</th>
                       <th>Due</th>
                       <th>Status</th>
+                      <th>Payment</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -267,6 +290,46 @@ export default async function CommercialPage({
                         </td>
                         <td>{date(invoice.due_at)}</td>
                         <td>{invoice.status}</td>
+                        <td>
+                          {ownerCanAccept &&
+                            billingStatus.automatedCheckoutEnabled &&
+                            ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(
+                              invoice.status,
+                            ) &&
+                            invoice.paid_amount !== invoice.amount && (
+                              <form
+                                action={startBillingCheckout}
+                                className={styles.checkoutForm}
+                              >
+                                <input
+                                  type="hidden"
+                                  name="businessId"
+                                  value={member.businessId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="invoiceId"
+                                  value={invoice.id}
+                                />
+                                <label>
+                                  Billing email
+                                  <input
+                                    name="billingEmail"
+                                    type="email"
+                                    autoComplete="email"
+                                    required
+                                    maxLength={254}
+                                  />
+                                </label>
+                                <button
+                                  className="button button-primary"
+                                  type="submit"
+                                >
+                                  Pay with Paystack
+                                </button>
+                              </form>
+                            )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

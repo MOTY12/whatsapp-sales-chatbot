@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import {
   appConfig,
+  billingConfig,
   merchantAuthConfig,
   merchantEmailAuthConfig,
   websiteAbuseConfig,
@@ -21,6 +22,7 @@ async function bootstrap() {
     merchantEmailAuthConfig();
     websiteAbuseConfig();
     whatsappCredentialConfig();
+    billingConfig();
   } catch (error) {
     // Configuration errors report variable names and expected formats.
     console.error(
@@ -47,7 +49,9 @@ async function bootstrap() {
       inflate: false,
       type: (request) =>
         request.method === 'POST' &&
-        /^\/webhooks\/whatsapp\/?(?:\?|$)/i.test(request.url ?? ''),
+        /^\/webhooks\/(?:whatsapp|paystack)\/?(?:\?|$)/i.test(
+          request.url ?? '',
+        ),
     });
     await app.listen(config.port);
   } catch (error) {

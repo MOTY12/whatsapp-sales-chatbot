@@ -845,6 +845,25 @@ export const api = {
         body: JSON.stringify({ requestKey }),
       },
     ),
+  billingCheckout: (
+    businessId: string,
+    invoiceId: string,
+    idempotencyKey: string,
+    billingEmail: string,
+  ) =>
+    request<{ status: string; checkout_url?: string | null }>(
+      `/merchant/businesses/${encodeURIComponent(businessId)}/billing/checkout`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ invoiceId, idempotencyKey, billingEmail }),
+      },
+    ),
+  billingStatus: (businessId: string) =>
+    request<{
+      automatedCheckoutEnabled: boolean;
+      recurringBillingEnabled: boolean;
+      prepaidTopupsEnabled: boolean;
+    }>(`/merchant/businesses/${encodeURIComponent(businessId)}/billing/status`),
   team: (
     id: string,
     status = 'active',

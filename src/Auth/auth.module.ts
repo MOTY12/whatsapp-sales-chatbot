@@ -62,6 +62,12 @@ import {
 import { PlatformAdminService } from './platform-admin.service';
 import { WebsiteKnowledgeController } from '../knowledge/website/website-knowledge.controller';
 import { WebsiteKnowledgeService } from '../knowledge/website/website-knowledge.service';
+import {
+  MerchantBillingController,
+  PaystackWebhookController,
+} from '../billing/billing.controller';
+import { BillingService } from '../billing/billing.service';
+import { PaystackProvider } from '../billing/providers/paystack.provider';
 
 @Module({
   imports: [
@@ -94,6 +100,8 @@ import { WebsiteKnowledgeService } from '../knowledge/website/website-knowledge.
     MerchantInvitationController,
     PlatformAdminController,
     WebsiteKnowledgeController,
+    MerchantBillingController,
+    PaystackWebhookController,
   ],
   providers: [
     { provide: MERCHANT_AUTH_CONFIG, useFactory: () => merchantAuthConfig() },
@@ -117,6 +125,8 @@ import { WebsiteKnowledgeService } from '../knowledge/website/website-knowledge.
     MerchantTeamService,
     PlatformAdminService,
     WebsiteKnowledgeService,
+    BillingService,
+    PaystackProvider,
     { provide: MERCHANT_TEAM_CONFIG, useFactory: () => merchantTeamConfig() },
     KnowledgeIndexingService,
     MetaWhatsAppVerifier,
@@ -130,6 +140,7 @@ import { WebsiteKnowledgeService } from '../knowledge/website/website-knowledge.
     MerchantAuthService,
     MerchantSessionGuard,
     MerchantCsrfGuard,
+    BillingService,
   ],
 })
 export class AuthModule {}

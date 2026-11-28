@@ -451,6 +451,82 @@ export function workerConfig(env = process.env) {
   return { redis, prefix, concurrency, ai: aiConfig(env) };
 }
 
+/** Billing stays inert unless explicitly enabled; secret values are never returned in diagnostics. */
+export function billingConfig(env = process.env) {
+  const enabled = flag(env, 'BILLING_ENABLED', false);
+  const recurringEnabled = flag(env, 'BILLING_RECURRING_ENABLED', false);
+  const topupsEnabled = flag(env, 'BILLING_TOPUPS_ENABLED', false);
+  const callback = env.PAYSTACK_CALLBACK_URL?.trim() || undefined;
+  const webhookSecrets = (env.PAYSTACK_WEBHOOK_SECRETS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (
+    webhookSecrets.length > 4 ||
+    webhookSecrets.some((value) => !/^whsec_[A-Za-z0-9_-]{16,}$/.test(value))
+  )
+    throw new Error(
+      'PAYSTACK_WEBHOOK_SECRETS must contain up to four valid webhook signing secrets.',
+    );
+  if (recurringEnabled || topupsEnabled) {
+    throw new Error(
+      'Recurring billing and top-ups are not implemented and must remain disabled.',
+    );
+  }
+  if (!enabled)
+    return {
+      enabled,
+      recurringEnabled: false,
+      topupsEnabled: false,
+      provider: 'paystack' as const,
+      secretKey: undefined,
+      callbackUrl: undefined,
+      webhookEnabled: false,
+      webhookSecrets: [],
+    };
+  const secret = required(
+    env,
+    ['PAYSTACK_SECRET_KEY'],
+    applicationEnvironment(env) === 'production',
+  ).PAYSTACK_SECRET_KEY;
+  const environment = applicationEnvironment(env);
+  if (!/^sk_(test|live)_[A-Za-z0-9]+$/.test(secret))
+    throw new Error('PAYSTACK_SECRET_KEY must be a valid Paystack secret key.');
+  if (environment === 'production' && !secret.startsWith('sk_live_'))
+    throw new Error('Production billing requires a live Paystack secret key.');
+  if (environment !== 'production' && secret.startsWith('sk_live_'))
+    throw new Error(
+      'Live Paystack credentials are not allowed outside production.',
+    );
+  if (!callback)
+    throw new Error(
+      'PAYSTACK_CALLBACK_URL is required when billing is enabled.',
+    );
+  const callbackUrl = validatedUrl(
+    callback,
+    'PAYSTACK_CALLBACK_URL',
+    environment === 'production' ? ['https:'] : ['https:', 'http:'],
+  );
+  if (
+    environment !== 'production' &&
+    callbackUrl.protocol === 'http:' &&
+    !['localhost', '127.0.0.1'].includes(callbackUrl.hostname)
+  )
+    throw new Error(
+      'HTTP PAYSTACK_CALLBACK_URL is allowed only on localhost in development.',
+    );
+  return {
+    enabled,
+    recurringEnabled,
+    topupsEnabled,
+    provider: 'paystack' as const,
+    secretKey: secret,
+    callbackUrl: callbackUrl.href,
+    webhookEnabled: true,
+    webhookSecrets,
+  };
+}
+
 export function knowledgeStorageConfig(env = process.env) {
   const names = [
     'KNOWLEDGE_S3_BUCKET',
