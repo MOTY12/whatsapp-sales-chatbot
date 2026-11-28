@@ -58,9 +58,9 @@ export class PlatformAdminCsrfGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<PlatformAdminRequest>();
     const config = platformAdminConfig();
     const origin = request.get('origin') ?? '';
-    const csrf =
-      request.get('x-csrf-token') ??
-      cookie(request, platformCookieNames(config?.secureCookies ?? false).csrf);
+    // The proof must be explicitly attached by the caller. Falling back to a
+    // cookie turns this into a cookie-only check and defeats CSRF protection.
+    const csrf = request.get('x-csrf-token');
     if (
       !config?.allowedOrigins.includes(origin) ||
       !csrf ||
@@ -125,7 +125,9 @@ export class PlatformAdminController {
         maxAge: 8 * 60 * 60 * 1000,
       };
       response.cookie(names.session, result.session, options);
-      response.cookie(names.csrf, result.csrf, options);
+      // The browser must read this value and send it in X-CSRF-Token. It is
+      // not an authentication credential; the session cookie remains HttpOnly.
+      response.cookie(names.csrf, result.csrf, { ...options, httpOnly: false });
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.redirect(303, new URL('/admin', config.publicOrigin).href);
     } catch (error) {
@@ -158,8 +160,7 @@ export class PlatformAdminController {
     const config = platformAdminConfig();
     if (!config) throw new UnauthorizedException();
     const names = platformCookieNames(config.secureCookies);
-    const csrf =
-      request.get('x-csrf-token') ?? cookie(request, names.csrf) ?? '';
+    const csrf = request.get('x-csrf-token') ?? '';
     await this.platform.logout(adminPrincipal(request), csrf);
     const options = {
       path: '/',

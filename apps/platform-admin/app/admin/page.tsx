@@ -41,6 +41,19 @@ type Directory = {
   total: number;
 };
 
+function csrfProof() {
+  if (typeof document === 'undefined') return '';
+  const prefix = document.cookie
+    .split('; ')
+    .find((item) => item.startsWith('__Host-kleva_platform_admin_csrf='))
+    ?.slice('__Host-kleva_platform_admin_csrf='.length);
+  const local = document.cookie
+    .split('; ')
+    .find((item) => item.startsWith('kleva_platform_admin_csrf='))
+    ?.slice('kleva_platform_admin_csrf='.length);
+  return prefix ?? local ?? '';
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`/api/admin/${path}`, { cache: 'no-store' });
   if (response.status === 401) throw new Error('unauthorized');
@@ -103,9 +116,15 @@ export default function AdminPage() {
   }, [load]);
 
   async function logout() {
+    const csrf = csrfProof();
+    if (!csrf) {
+      setError('Your security token is missing. Refresh and try again.');
+      return;
+    }
     const response = await fetch('/api/admin/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
+      headers: { 'X-CSRF-Token': csrf },
     });
     if (response.ok) router.replace('/');
     else setError('Sign-out failed. Try again.');

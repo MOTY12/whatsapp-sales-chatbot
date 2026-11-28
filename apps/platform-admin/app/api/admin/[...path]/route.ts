@@ -56,11 +56,14 @@ async function proxy(
         );
       }
       headers.set('Origin', request.headers.get('origin')!);
-      const csrf =
-        request.headers.get('x-csrf-token') ??
-        request.cookies.get('__Host-kleva_platform_admin_csrf')?.value ??
-        request.cookies.get('kleva_platform_admin_csrf')?.value;
-      if (csrf) headers.set('X-CSRF-Token', csrf);
+      const csrf = request.headers.get('x-csrf-token');
+      if (!csrf || !/^[A-Za-z0-9_-]{43}$/.test(csrf)) {
+        return NextResponse.json(
+          { message: 'A valid request-bound CSRF proof is required.' },
+          { status: 403 },
+        );
+      }
+      headers.set('X-CSRF-Token', csrf);
     }
     const upstream = await fetch(target, {
       method: request.method,
