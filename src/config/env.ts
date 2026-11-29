@@ -22,6 +22,31 @@ export function applicationEnvironment(env = process.env) {
   return value;
 }
 
+/** Browser package changes are opt-in; approval also requires an explicit recent-auth rollout. */
+export function platformAdminPackageFeatures(env = process.env) {
+  const writesEnabled = flag(
+    env,
+    'PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED',
+    false,
+  );
+  const recentAuthenticationEnabled = flag(
+    env,
+    'PLATFORM_ADMIN_PACKAGE_RECENT_AUTH_ENABLED',
+    false,
+  );
+  const approvalRequested = flag(
+    env,
+    'PLATFORM_ADMIN_PACKAGE_APPROVAL_ENABLED',
+    false,
+  );
+  return {
+    writesEnabled,
+    recentAuthenticationEnabled,
+    approvalEnabled:
+      writesEnabled && recentAuthenticationEnabled && approvalRequested,
+  };
+}
+
 function port(env: NodeJS.ProcessEnv, name: string, fallback: number) {
   const value = env[name]?.trim() ?? String(fallback);
   const parsed = Number(value);

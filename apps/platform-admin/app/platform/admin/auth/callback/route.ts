@@ -34,7 +34,10 @@ export async function GET(request: NextRequest) {
       : new URL('/?error=sign_in', request.url);
     if (
       safeLocation.origin !== request.nextUrl.origin ||
-      !['/admin', '/'].includes(safeLocation.pathname)
+      !(
+        ['/admin', '/'].includes(safeLocation.pathname) ||
+        /^\/admin\/packages\/[0-9a-f-]{36}$/i.test(safeLocation.pathname)
+      )
     )
       throw new Error('Unexpected callback redirect');
     const response = NextResponse.redirect(safeLocation, 303);

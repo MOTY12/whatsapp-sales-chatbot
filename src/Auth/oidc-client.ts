@@ -148,6 +148,7 @@ export class MerchantOidcClient {
     state: string,
     nonce: string,
     verifier: string,
+    options: { recentAuthentication?: boolean } = {},
   ) {
     const { client, configuration } = await this.provider();
     return client.buildAuthorizationUrl(configuration, {
@@ -158,6 +159,15 @@ export class MerchantOidcClient {
       nonce,
       code_challenge: await client.calculatePKCECodeChallenge(verifier),
       code_challenge_method: 'S256',
+      ...(options.recentAuthentication
+        ? {
+            max_age: '0',
+            prompt: 'login',
+            claims: JSON.stringify({
+              id_token: { auth_time: { essential: true } },
+            }),
+          }
+        : {}),
     });
   }
 
@@ -212,6 +222,11 @@ export class MerchantOidcClient {
         email,
         fullName: fullName || undefined,
         emailVerified: claims.email_verified === true,
+        authTime:
+          typeof claims.auth_time === 'number' &&
+          Number.isSafeInteger(claims.auth_time)
+            ? claims.auth_time
+            : undefined,
       };
     });
   }

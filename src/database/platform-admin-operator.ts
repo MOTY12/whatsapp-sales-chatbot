@@ -13,6 +13,22 @@ const presets = new Set([
 ]);
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const permissions = new Set([
+  'platform.overview.read',
+  'platform.business.read',
+  'platform.commercial.read',
+  'platform.finance.read',
+  'platform.usage.read',
+  'platform.operations.read',
+  'platform.audit.read',
+  'platform.support.manage',
+  'platform.operator.manage',
+  'platform.notification.manage',
+  'platform.package.read',
+  'platform.package.create',
+  'platform.package.version.create',
+  'platform.package.approve',
+]);
 
 async function run() {
   const [command, ...args] = process.argv.slice(2);
@@ -85,8 +101,36 @@ async function run() {
           revoked: rows[0]?.revoked === true,
         }),
       );
+    } else if (command === 'permissions-set') {
+      if (args.length !== 2 || !uuid.test(args[0]))
+        throw new Error(
+          'permissions-set expects an operator UUID and a comma-separated permission list.',
+        );
+      const values = args[1].split(',').map((value) => value.trim());
+      if (
+        !values.length ||
+        values.some((value) => !permissions.has(value)) ||
+        new Set(values).size !== values.length
+      )
+        throw new Error(
+          'Permission list contains an unsupported or duplicate permission.',
+        );
+      await source.query(
+        'SELECT public.kleva_platform_operator_permissions_set($1,$2::text[])',
+        [args[0], values],
+      );
+      console.log(
+        JSON.stringify({
+          event: 'platform_admin.operator_permissions_updated',
+          operatorId: args[0],
+          permissions: values,
+          activeSessionsRevoked: true,
+        }),
+      );
     } else {
-      throw new Error('Supported commands: provision, revoke.');
+      throw new Error(
+        'Supported commands: provision, revoke, permissions-set.',
+      );
     }
   } catch (error) {
     const code = errorCode(error);

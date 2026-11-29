@@ -61,3 +61,55 @@ The platform-admin BFF still exposes only the existing read routes and logout. I
 Local verification on PostgreSQL 18 plus loopback Redis: full integration suite **26 suites / 151 tests passed**, including migration rollback/reapply, platform admin, commercial pilot, Paystack, website knowledge and analytics. Backend unit suite **38 suites / 179 tests passed**. Nest build and final backend lint passed. Platform admin tests **8 passed**, typecheck, lint and production build passed. Merchant dashboard tests **12 files / 41 tests passed**, typecheck, lint and production build passed. Merchant dashboard Playwright browser suite **26 passed**. The two tests initially exposed competing page alerts; assertions were scoped to the intended alert and the complete suite then passed.
 
 This is a local verification record, not a staging or browser OIDC acceptance. Docker was unavailable, so PostgreSQL 16 Compose parity was not run; exact-version local PostgreSQL 16, staging operator OIDC, recent-auth evidence, package write UI, commercial offer/invoice/payment/entitlement browser workflows, audit search and remaining support/notification/operations work remain open. PLATFORM-001, PILOT-001 and QA-002 remain IN_PROGRESS/NOT_STARTED as recorded in the tracker.
+
+## Commercial package administration (2026-11-29)
+
+The package-management browser feature is now implemented behind explicit operator permissions and opt-in feature flags. This section supersedes the Phase 3 statement above that browser commercial writes were still disabled; the earlier paragraph remains as a historical checkpoint. Package administration does not create merchant offers, invoices or entitlements and does not activate subscriptions or AI.
+
+### Permissions and database boundary
+
+Migration `1760000000043-PlatformPackageAdministration` adds four independently assigned permissions: `platform.package.read`, `platform.package.create`, `platform.package.version.create`, and `platform.package.approve`. Existing operator permissions are not backfilled. The restricted `platform:operator permissions-set <operator-uuid> <comma-separated-permissions>` command updates an allowlisted assignment and revokes all of that operator's current sessions. Provisioning presets retain their old behavior.
+
+The Nest HTTP runtime does not join any `kleva_commercial_*` PostgreSQL operator group. It can call only narrow package read, mutation and reauthentication functions. The mutation bridge rejects non-`kleva_runtime_*` database sessions, looks up the actor from the active persisted platform session, and checks active operator state, expiry and the action permission. It locks the operator and then the active session before mutation; the permission-set operation locks the same operator before revoking sessions. This makes permission changes serialize with in-flight mutations. Existing CLI functions still derive their actor from `session_user` and check the individual commercial package-manager group.
+
+Forced-RLS action-receipt, reauthentication-attempt and proof tables have migration-only table policies and no runtime direct table grants. Their SECURITY DEFINER entry points have fixed search paths and restricted execution grants. Package mutation, idempotency receipt, package audit event and proof consumption run in one PostgreSQL transaction. A unique `(operator_id, action, request_id)` key handles concurrent retries. Reusing a key with a different canonical JSON payload returns conflict; a matching retry checks current authorization before returning its recorded result.
+
+### API and dashboard
+
+The operator UI lives at `/admin/packages`, `/admin/packages/new`, and `/admin/packages/:packageId`. Its allowlisted Next.js BFF routes map to:
+
+- `GET /platform/admin/packages` — filtered, bounded package listing.
+- `GET /platform/admin/packages/:packageId` — package details and version history.
+- `GET /platform/admin/packages/:packageId/versions` and `/audit` — version and attributed audit history.
+- `POST /platform/admin/packages` — create package and draft version 1.
+- `POST /platform/admin/packages/:packageId/versions` — create the next immutable-history draft version.
+- `POST /platform/admin/packages/:packageId/versions/:versionId/approval/reauth` — begin approval reauthentication.
+- `POST /platform/admin/packages/:packageId/versions/:versionId/approve` — approve the eligible current draft.
+
+Mutations preserve exact-origin and explicit CSRF checks, bounded JSON, UUID path validation and UUIDv4 idempotency keys. The BFF accepts a proof only from the short-lived HttpOnly approval cookie and forwards it in a server-created header; it drops the cookie after approval. There is no arbitrary proxy or caller-supplied actor field. UI forms validate package terms, preserve drafts after recoverable failures, prevent repeated submission and render persisted API responses. Approved versions are read-only; approval first displays the terms and then requires recent authentication.
+
+### Recent authentication and rollout
+
+Approval creates a one-use attempt bound in PostgreSQL to operator, current session, package and version. The OIDC request asks for `max_age=0`, `prompt=login` and essential `auth_time`, while continuing to validate issuer, subject, state, nonce and PKCE. A callback must match the original immutable issuer/subject and have an `auth_time` no older than five minutes and no more than 30 seconds in the future. Only a digest of the random two-minute approval proof is stored; it is bound to the same session, operator, package, version and approval action, locked and consumed in the transaction. Replay, identity switching, expired attempts and stale versions fail closed.
+
+Browser mutations are disabled unless configured explicitly:
+
+```dotenv
+PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED=true
+PLATFORM_ADMIN_PACKAGE_RECENT_AUTH_ENABLED=true
+PLATFORM_ADMIN_PACKAGE_APPROVAL_ENABLED=true
+```
+
+All defaults are false; approval is effectively enabled only when all three are true. Flags are rollout controls, not authorization. Keep approval disabled in production until the real configured identity provider has passed a staging test proving that its fresh-auth callback returns the validated `auth_time` claim. The controlled local OIDC fixture verifies the code path, but does not prove Google tenant/app configuration or staging behavior. Operators still need an explicit action permission, independent of the flags.
+
+### Operator guide
+
+1. Provision or identify an operator through the existing restricted CLI, then assign only the needed package permissions using `npm run platform-admin:operator -- permissions-set <operator-uuid> platform.package.read,platform.package.create,platform.package.version.create,platform.package.approve`. Permission changes terminate existing operator sessions; sign in again.
+2. Enable package writes in a controlled environment using the server-only feature flags above. Configure the provider's exact `/platform/admin/auth/callback` redirect and test recent authentication before enabling approval.
+3. Open **Commercial Packages** in the platform administration app. Create a package with exact NGN price, supported channels, allowances and support coverage. A package begins as draft; creation does not publish or sell it.
+4. Open the package, inspect the history and create a new version to change terms. Only the current eligible draft can be approved. Approval fixes that version; create a later version to propose changed terms.
+5. Review the package audit list to verify the actual platform operator actor and recorded operation. Do not infer merchant assignment, payment, entitlement or AI activation from package approval.
+
+### Verification and remaining gates
+
+On 2026-11-29, the controlled PostgreSQL 18 integration environment passed migration application, package DB authorization, direct-table/internal-function denial, duplicate/concurrent idempotency, serialized version allocation, OIDC freshness, subject-switch/replay/wrong-resource proof rejection, approval immutability, audit attribution, permission revocation, expired/revoked-session denial, and rollback/reapply. The detailed full-suite result and browser acceptance status are maintained in the progress tracker. PostgreSQL 16 Compose parity and a real provider staging test remain outstanding. Package functionality is not a PLATFORM-001 completion signal; merchant offers and all PILOT-001/QA-002 gates remain separate.

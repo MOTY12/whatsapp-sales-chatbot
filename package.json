@@ -20,7 +20,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "test:integration": "jest --config test/jest-integration.config.cjs --runInBand",
+    "test:integration": "NODE_OPTIONS=--experimental-vm-modules jest --config test/jest-integration.config.cjs --runInBand",
     "integration:up": "docker compose --project-name kleva-integration -f deploy/compose.integration.yaml up -d --wait",
     "integration:doctor": "node scripts/integration.mjs doctor",
     "integration:test": "node scripts/integration.mjs test",
@@ -48,6 +48,7 @@
     "platform-admin:lint": "npm --prefix apps/platform-admin run lint",
     "platform-admin:typecheck": "npm --prefix apps/platform-admin run typecheck",
     "platform-admin:test": "npm --prefix apps/platform-admin run test",
+    "platform-admin:test:browser": "npm run integration:test -- test/integration/platform-admin-browser.spec.ts",
     "widget-demo": "node apps/chat-widget-demo/server.mjs"
   },
   "dependencies": {

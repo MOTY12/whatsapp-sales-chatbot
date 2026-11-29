@@ -1,12 +1,15 @@
 import {
   Controller,
+  Body,
   ForbiddenException,
   Get,
+  Headers,
   Header,
   Injectable,
   CanActivate,
   ExecutionContext,
   Post,
+  Param,
   Query,
   Req,
   Res,
@@ -14,7 +17,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { platformAdminConfig } from '../config/env';
+import {
+  platformAdminConfig,
+  platformAdminPackageFeatures,
+} from '../config/env';
 import { cookie } from './auth.guards';
 import {
   PlatformAdminService,
@@ -31,6 +37,7 @@ function platformCookieNames(secure: boolean) {
     binding: `${prefix}kleva_platform_admin_binding`,
     session: `${prefix}kleva_platform_admin_session`,
     csrf: `${prefix}kleva_platform_admin_csrf`,
+    approval: `${prefix}kleva_platform_admin_approval`,
   };
 }
 
@@ -117,6 +124,24 @@ export class PlatformAdminController {
         secure: config.secureCookies,
         sameSite: 'lax',
       });
+      if (result.kind === 'approval') {
+        response.cookie(names.approval, result.proof, {
+          httpOnly: true,
+          secure: config.secureCookies,
+          sameSite: 'strict',
+          path: '/',
+          maxAge: 2 * 60 * 1000,
+        });
+        response.setHeader('Referrer-Policy', 'no-referrer');
+        response.redirect(
+          303,
+          new URL(
+            `/admin/packages/${result.packageId}?approval=ready`,
+            config.publicOrigin,
+          ).href,
+        );
+        return;
+      }
       const options = {
         httpOnly: true,
         secure: config.secureCookies,
@@ -184,6 +209,8 @@ export class PlatformAdminController {
       preset: principal.preset,
       permissions: principal.permissions,
       expiresAt: principal.expiresAt,
+      packageWritesEnabled: platformAdminPackageFeatures().writesEnabled,
+      packageApprovalEnabled: platformAdminPackageFeatures().approvalEnabled,
     };
   }
 
@@ -202,6 +229,123 @@ export class PlatformAdminController {
     @Query() query: Record<string, string | undefined>,
   ) {
     return this.platform.businesses(adminPrincipal(request), query);
+  }
+
+  @Get('packages')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  packages(
+    @Req() request: PlatformAdminRequest,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    return this.platform.packages(adminPrincipal(request), query);
+  }
+
+  @Get('packages/:packageId')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  packageDetail(
+    @Req() request: PlatformAdminRequest,
+    @Param('packageId') packageId: string,
+  ) {
+    return this.platform.packageDetail(adminPrincipal(request), packageId);
+  }
+
+  @Get('packages/:packageId/versions')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  packageVersions(
+    @Req() request: PlatformAdminRequest,
+    @Param('packageId') packageId: string,
+  ) {
+    return this.platform.packageVersions(adminPrincipal(request), packageId);
+  }
+
+  @Get('packages/:packageId/audit')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  packageAudit(
+    @Req() request: PlatformAdminRequest,
+    @Param('packageId') packageId: string,
+  ) {
+    return this.platform.packageAudit(adminPrincipal(request), packageId);
+  }
+
+  @Post('packages')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  createPackage(
+    @Req() request: PlatformAdminRequest,
+    @Headers('idempotency-key') requestId: string,
+    @Body() body: unknown,
+  ) {
+    return this.platform.createPackage(
+      adminPrincipal(request),
+      requestId,
+      body,
+    );
+  }
+
+  @Post('packages/:packageId/versions')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  createPackageVersion(
+    @Req() request: PlatformAdminRequest,
+    @Param('packageId') packageId: string,
+    @Headers('idempotency-key') requestId: string,
+    @Body() body: unknown,
+  ) {
+    return this.platform.createPackageVersion(
+      adminPrincipal(request),
+      packageId,
+      requestId,
+      body,
+    );
+  }
+
+  @Post('packages/:packageId/versions/:versionId/approve')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  approvePackageVersion(
+    @Req() request: PlatformAdminRequest,
+    @Param('packageId') packageId: string,
+    @Param('versionId') versionId: string,
+    @Headers('idempotency-key') requestId: string,
+    @Headers('x-approval-proof') approvalProof: string,
+  ) {
+    return this.platform.approvePackageVersion(
+      adminPrincipal(request),
+      packageId,
+      versionId,
+      requestId,
+      approvalProof,
+    );
+  }
+
+  @Post('packages/:packageId/versions/:versionId/approval/reauth')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  async startPackageApprovalReauth(
+    @Req() request: PlatformAdminRequest,
+    @Param('packageId') packageId: string,
+    @Param('versionId') versionId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.platform.startPackageApprovalReauth(
+      adminPrincipal(request),
+      packageId,
+      versionId,
+    );
+    const names = platformCookieNames(result.config.secureCookies);
+    response.cookie(names.binding, result.binding, {
+      httpOnly: true,
+      secure: result.config.secureCookies,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 5 * 60 * 1000,
+    });
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    return { authorizationUrl: result.authorizationUrl };
   }
 }
 

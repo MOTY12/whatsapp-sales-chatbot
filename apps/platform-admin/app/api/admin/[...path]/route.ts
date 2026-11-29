@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
-const GET_ROUTES = new Set(['me', 'overview', 'businesses']);
-const POST_ROUTES = new Set(['auth/logout']);
+const GET_ROUTES = new Set(['me', 'overview', 'businesses', 'packages']);
+const POST_ROUTES = new Set(['auth/logout', 'packages']);
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_BODY_BYTES = 32 * 1024;
 
 function errorResponse(message: string, status: number) {
@@ -75,9 +77,47 @@ async function proxy(
     return errorResponse('Not found.', 404);
   }
   const endpoint = path.join('/');
+  const packageReadPath =
+    path.length === 2 && path[0] === 'packages' && UUID.test(path[1]);
+  const packageSubresourceReadPath =
+    path.length === 3 &&
+    path[0] === 'packages' &&
+    UUID.test(path[1]) &&
+    ['versions', 'audit'].includes(path[2]);
+  const packageVersionsPath =
+    path.length === 3 &&
+    path[0] === 'packages' &&
+    UUID.test(path[1]) &&
+    path[2] === 'versions';
+  const packageApprovalPath =
+    path.length === 5 &&
+    path[0] === 'packages' &&
+    UUID.test(path[1]) &&
+    path[2] === 'versions' &&
+    UUID.test(path[3]) &&
+    path[4] === 'approve';
+  const packageReauthPath =
+    path.length === 6 &&
+    path[0] === 'packages' &&
+    UUID.test(path[1]) &&
+    path[2] === 'versions' &&
+    UUID.test(path[3]) &&
+    path[4] === 'approval' &&
+    path[5] === 'reauth';
   if (
-    !(request.method === 'GET' && GET_ROUTES.has(endpoint)) &&
-    !(request.method === 'POST' && POST_ROUTES.has(endpoint))
+    !(
+      request.method === 'GET' &&
+      (GET_ROUTES.has(endpoint) ||
+        packageReadPath ||
+        packageSubresourceReadPath)
+    ) &&
+    !(
+      request.method === 'POST' &&
+      (POST_ROUTES.has(endpoint) ||
+        packageVersionsPath ||
+        packageApprovalPath ||
+        packageReauthPath)
+    )
   ) {
     return NextResponse.json({ message: 'Not found.' }, { status: 404 });
   }
@@ -126,6 +166,27 @@ async function proxy(
         );
       }
       headers.set('X-CSRF-Token', csrf);
+      if (endpoint !== 'auth/logout' && !packageReauthPath) {
+        const idempotencyKey = request.headers.get('idempotency-key') ?? '';
+        if (
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            idempotencyKey,
+          )
+        ) {
+          return errorResponse('A valid idempotency key is required.', 400);
+        }
+        headers.set('Idempotency-Key', idempotencyKey);
+      }
+      if (packageApprovalPath) {
+        const secure =
+          process.env.PLATFORM_ADMIN_PUBLIC_ORIGIN?.startsWith('https://') ===
+          true;
+        const proofName = `${secure ? '__Host-' : ''}kleva_platform_admin_approval`;
+        const proof = request.cookies.get(proofName)?.value ?? '';
+        if (!/^[A-Za-z0-9_-]{43}$/.test(proof))
+          return errorResponse('Recent authentication is required.', 403);
+        headers.set('X-Approval-Proof', proof);
+      }
     }
     let body: string | undefined;
     if (request.method === 'POST') {
@@ -161,6 +222,15 @@ async function proxy(
     );
     for (const cookie of upstream.headers.getSetCookie()) {
       response.headers.append('Set-Cookie', cookie);
+    }
+    if (packageApprovalPath) {
+      const secure =
+        process.env.PLATFORM_ADMIN_PUBLIC_ORIGIN?.startsWith('https://') ===
+        true;
+      response.headers.append(
+        'Set-Cookie',
+        `${secure ? '__Host-' : ''}kleva_platform_admin_approval=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
+      );
     }
     return response;
   } catch {

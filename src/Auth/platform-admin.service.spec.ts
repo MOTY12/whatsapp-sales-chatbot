@@ -70,4 +70,46 @@ describe('PlatformAdminService', () => {
     );
     expect(result).toEqual({ items: [], page: 2, pageSize: 20, total: 0 });
   });
+
+  it('requires UUIDv4 idempotency keys for package mutations', async () => {
+    const prior = process.env.PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED;
+    process.env.PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED = 'true';
+    try {
+      await expect(
+        service.createPackage(
+          {
+            id: 'operator-id',
+            email: null,
+            displayName: 'Package Admin',
+            preset: 'PLATFORM_ADMIN',
+            permissions: ['platform.package.create'],
+            expiresAt: new Date().toISOString(),
+            sessionDigest: 'digest',
+          },
+          '123e4567-e89b-12d3-a456-426614174000',
+          {
+            packageKey: 'starter',
+            name: 'Starter',
+            description: '',
+            price: '100.00',
+            billingPeriod: 'MONTHLY',
+            pilotDays: 30,
+            channels: ['WEBSITE'],
+            allowances: {
+              aiInputTokens: 100,
+              aiOutputTokens: 100,
+              embeddingTokens: 100,
+            },
+            perRequestAiTokens: 10,
+            supportCoverage: {},
+          },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      if (prior === undefined)
+        delete process.env.PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED;
+      else process.env.PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED = prior;
+    }
+  });
 });

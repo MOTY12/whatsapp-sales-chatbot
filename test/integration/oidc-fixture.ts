@@ -34,16 +34,17 @@ export async function startIdentityProvider() {
   >();
   let issuer = '';
   let code = 0;
+  let browserSubject = 'package-admin';
   const json = (response: ServerResponse, body: object, status = 200) => {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(body));
   };
 
   async function respond(request: IncomingMessage, response: ServerResponse) {
-    switch (request.url) {
+    switch (request.url?.split('?')[0]) {
       case '/.well-known/openid-configuration':
         return json(response, {
-          issuer,
+          issuer: issuer + '/',
           authorization_endpoint: issuer + '/authorize',
           token_endpoint: issuer + '/token',
           jwks_uri: issuer + '/jwks',
@@ -55,6 +56,23 @@ export async function startIdentityProvider() {
         });
       case '/jwks':
         return json(response, { keys: [key] });
+      case '/authorize': {
+        const authorization = new URL(request.url ?? '/', issuer);
+        const redirectValue = authorization.searchParams.get('redirect_uri');
+        if (!redirectValue)
+          return json(response, { error: 'invalid_request' }, 400);
+        const callback = new URL(redirectValue);
+        callback.searchParams.set(
+          'code',
+          issueCode(authorization, browserSubject),
+        );
+        callback.searchParams.set(
+          'state',
+          authorization.searchParams.get('state') ?? '',
+        );
+        response.writeHead(302, { Location: callback.href });
+        return response.end();
+      }
       case '/token': {
         let raw = '';
         request.setEncoding('utf8');
@@ -98,7 +116,7 @@ export async function startIdentityProvider() {
         ).toString('base64url');
         const claims = Buffer.from(
           JSON.stringify({
-            iss: fixture.fault === 'issuer' ? issuer + '/wrong' : issuer,
+            iss: fixture.fault === 'issuer' ? issuer + '/wrong' : issuer + '/',
             sub: fixture.subject,
             aud: fixture.fault === 'audience' ? 'other-client' : clientId,
             nonce:
@@ -107,6 +125,9 @@ export async function startIdentityProvider() {
                 : fixture.authorization.searchParams.get('nonce'),
             iat: now - (fixture.fault === 'expiry' ? 1000 : 0),
             exp: fixture.fault === 'expiry' ? now - 500 : now + 300,
+            ...(fixture.authorization.searchParams.has('max_age')
+              ? { auth_time: now }
+              : {}),
             email:
               fixture.subject.replace(/[^a-zA-Z0-9._-]/g, '-') +
               '@example.test',
@@ -143,19 +164,26 @@ export async function startIdentityProvider() {
     throw new Error('Expected TCP identity provider fixture.');
   issuer = `http://127.0.0.1:${address.port}`;
 
+  function issueCode(authorization: URL, subject: string, fault?: Fault) {
+    const value = 'fixture-code-' + String(++code);
+    const expected = new URL(authorization);
+    if (fault === 'pkce') {
+      expected.searchParams.set(
+        'code_challenge',
+        createHash('sha256').update('different-verifier').digest('base64url'),
+      );
+    }
+    requests.set(value, { authorization: expected, subject, fault });
+    return value;
+  }
+
   return {
-    issuer,
+    issuer: issuer + '/',
     authorize(authorization: URL, subject: string, fault?: Fault) {
-      const value = 'fixture-code-' + String(++code);
-      const expected = new URL(authorization);
-      if (fault === 'pkce') {
-        expected.searchParams.set(
-          'code_challenge',
-          createHash('sha256').update('different-verifier').digest('base64url'),
-        );
-      }
-      requests.set(value, { authorization: expected, subject, fault });
-      return value;
+      return issueCode(authorization, subject, fault);
+    },
+    setBrowserSubject(subject: string) {
+      browserSubject = subject;
     },
     close() {
       server.closeAllConnections();

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 type Operator = {
   id: string;
@@ -148,9 +149,15 @@ export default function AdminPage() {
             <span aria-hidden="true">▦</span> Businesses
           </a>
           <p className="nav-label spaced">OPERATIONS</p>
-          <span className="nav-link nav-disabled" aria-disabled="true">
-            <span aria-hidden="true">◷</span> Commercial <small>CLI</small>
-          </span>
+          {operator?.permissions.includes('platform.package.read') ? (
+            <Link className="nav-link" href="/admin/packages">
+              <span aria-hidden="true">◷</span> Commercial Packages
+            </Link>
+          ) : (
+            <span className="nav-link nav-disabled" aria-disabled="true">
+              <span aria-hidden="true">◷</span> Commercial
+            </span>
+          )}
           <span className="nav-link nav-disabled" aria-disabled="true">
             <span aria-hidden="true">⌁</span> Finance <small>CLI</small>
           </span>
