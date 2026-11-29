@@ -165,10 +165,10 @@ export default function AdminPage() {
             <span aria-hidden="true">◉</span> System health
           </span>
           <div className="sidebar-note">
-            <strong>Read-only access</strong>
+            <strong>Restricted access</strong>
             <p>
-              Commercial and financial changes remain on the individually
-              authorized operator CLI.
+              Package administration is available to explicitly authorized
+              operators. Finance and system health tools are unavailable.
             </p>
           </div>
         </nav>

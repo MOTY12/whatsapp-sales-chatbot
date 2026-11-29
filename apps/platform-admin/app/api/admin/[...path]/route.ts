@@ -23,11 +23,6 @@ async function readOptionalJsonBody(request: NextRequest) {
     throw new Error('body_too_large');
   }
   if (!request.body) return undefined;
-  const contentType = request.headers.get('content-type') ?? '';
-  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
-    throw new Error('invalid_content_type');
-  }
-
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -44,6 +39,11 @@ async function readOptionalJsonBody(request: NextRequest) {
     }
   } finally {
     reader.releaseLock();
+  }
+  if (size === 0) return undefined;
+  const contentType = request.headers.get('content-type') ?? '';
+  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
+    throw new Error('invalid_content_type');
   }
   const bytes = new Uint8Array(size);
   let offset = 0;

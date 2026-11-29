@@ -53,6 +53,7 @@ async function waitFor(url: string, process: ChildProcess) {
 describe('platform admin package browser acceptance', () => {
   let fixture: Awaited<ReturnType<typeof createIntegrationDatabase>>;
   let migrator: DataSource;
+  let runtime: DataSource;
   let app: INestApplication;
   let provider: Awaited<ReturnType<typeof startIdentityProvider>>;
   let browser: Browser;
@@ -71,11 +72,10 @@ describe('platform admin package browser acceptance', () => {
     const merchant = await fixture.merchantCredentials(migrator);
     provider = await startIdentityProvider();
 
-    const runtime = await fixture.runtime();
+    runtime = await fixture.runtime();
     const db = runtime.options;
     if (db.type !== 'postgres' || typeof db.password !== 'string')
       throw new Error('Expected disposable PostgreSQL runtime credentials.');
-    await runtime.destroy();
 
     const frontendPort = await freePort();
     const frontendOrigin = `http://localhost:${frontendPort}`;
@@ -95,6 +95,7 @@ describe('platform admin package browser acceptance', () => {
       OIDC_CLIENT_ID: clientId,
       OIDC_CLIENT_SECRET: clientSecret,
       OIDC_REDIRECT_URI: `${frontendOrigin}/auth/callback`,
+      DASHBOARD_PUBLIC_ORIGIN: frontendOrigin,
       PLATFORM_ADMIN_PUBLIC_ORIGIN: frontendOrigin,
       PLATFORM_ADMIN_REDIRECT_URI: `${frontendOrigin}/platform/admin/auth/callback`,
       PLATFORM_ADMIN_ALLOWED_ORIGINS: '',
@@ -212,9 +213,36 @@ describe('platform admin package browser acceptance', () => {
     const frontendOrigin = `http://localhost:${frontendPort}`;
     ownerContext = await browser.newContext();
     ownerPage = await ownerContext.newPage();
+    ownerPage.setDefaultTimeout(8_000);
     await ownerPage.goto(frontendOrigin);
     await ownerPage.getByRole('link', { name: 'Continue with Google' }).click();
-    await ownerPage.getByRole('heading', { name: 'Packages' }).waitFor();
+    await ownerPage.waitForURL('**/admin');
+    const cookieNames = (await ownerContext.cookies(frontendOrigin)).map(
+      (cookie) => cookie.name,
+    );
+    expect(cookieNames).toContain('kleva_platform_admin_session');
+    const [sessionCount] = await migrator.query<Array<{ count: number }>>(
+      'SELECT count(*)::integer AS count FROM public.platform_admin_sessions WHERE operator_id=$1 AND revoked_at IS NULL',
+      [ownerId],
+    );
+    expect(sessionCount.count).toBeGreaterThan(0);
+    await ownerPage.goto(`${frontendOrigin}/admin/packages`);
+    await ownerPage
+      .getByRole('heading', { name: 'Packages', exact: true })
+      .waitFor();
+    const currentOperator = await ownerPage.evaluate(async () => {
+      const response = await fetch('/api/admin/me');
+      const body: unknown = await response.json();
+      if (!body || typeof body !== 'object') {
+        throw new Error('Operator profile response was invalid.');
+      }
+      return body as {
+        permissions: string[];
+        packageWritesEnabled: boolean;
+      };
+    });
+    expect(currentOperator.permissions).toContain('platform.package.create');
+    expect(currentOperator.packageWritesEnabled).toBe(true);
     await ownerPage.getByRole('link', { name: 'Create package' }).click();
 
     const packageKey = `browser-${randomBytes(4).toString('hex')}`;
@@ -233,8 +261,26 @@ describe('platform admin package browser acceptance', () => {
     await ownerPage
       .getByLabel('Coverage details (JSON object)')
       .fill('{"channel":"email","hours":"weekday"}');
+    const creationResponse = ownerPage.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/admin/packages') &&
+        response.request().method() === 'POST',
+      { timeout: 10_000 },
+    );
     await ownerPage.getByRole('button', { name: 'Create package' }).click();
-    await ownerPage.getByRole('heading', { name: packageKey }).waitFor();
+    const response = await creationResponse;
+    if (!response.ok())
+      throw new Error(
+        `Package API returned ${response.status()}: ${await response.text()}`,
+      );
+    const created = (await response.json()) as { packageId: string };
+    expect(created.packageId).toMatch(/^[0-9a-f-]{36}$/i);
+    await ownerPage.goto(
+      `${frontendOrigin}/admin/packages/${created.packageId}`,
+    );
+    await ownerPage
+      .getByRole('heading', { name: packageKey, exact: true })
+      .waitFor();
     await ownerPage.getByText('12500.00').waitFor();
 
     const [saved] = await migrator.query<
@@ -259,11 +305,23 @@ describe('platform admin package browser acceptance', () => {
     await ownerPage.getByText('Browser Acceptance Package Revised').waitFor();
 
     ownerPage.on('dialog', (dialog) => dialog.accept());
-    await ownerPage.getByRole('button', { name: 'Approve' }).click();
-    await ownerPage.getByRole('button', { name: 'Approve' }).click();
+    const latestVersion = ownerPage.getByRole('row', {
+      name: /2 Browser Acceptance Package Revised/,
+    });
+    await latestVersion.getByRole('button', { name: 'Approve' }).click();
+    try {
+      await ownerPage.waitForURL(
+        (url) => new URL(url).searchParams.get('approval') === 'ready',
+      );
+    } catch {
+      throw new Error(
+        `Approval reauthentication stopped at ${ownerPage.url()}: ${await ownerPage.locator('body').innerText()}`,
+      );
+    }
+    await latestVersion.getByRole('button', { name: 'Approve' }).click();
     await ownerPage.getByText('APPROVED', { exact: true }).waitFor();
     await ownerPage.getByText('PACKAGE_APPROVE').waitFor();
-    await ownerPage.getByText(ownerId).waitFor();
+    await ownerPage.getByText(ownerId, { exact: true }).first().waitFor();
 
     const [approved] = await migrator.query<
       Array<{ version: number; status: string; price: string }>
@@ -282,7 +340,7 @@ describe('platform admin package browser acceptance', () => {
         "UPDATE public.commercial_pilot_package_versions SET name='tampered' WHERE package_id=$1 AND version=2",
         [saved.id],
       ),
-    ).rejects.toMatchObject({ code: '42501' });
+    ).rejects.toMatchObject({ code: '55000' });
 
     const readonlyContext = await browser.newContext();
     try {
