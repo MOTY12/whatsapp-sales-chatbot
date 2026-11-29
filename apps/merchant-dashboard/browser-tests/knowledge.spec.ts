@@ -93,9 +93,11 @@ test('validates form content and safely renders literal HTML as text', async ({
     .getByLabel('Customer question')
     .fill('<img src=x onerror=alert(1)>');
   await page.getByRole('button', { name: 'Save draft' }).click();
-  await expect(page.locator('p[role="alert"]')).toContainText(
-    'Add an answer before saving.',
-  );
+  await expect(
+    page.getByRole('alert').filter({
+      hasText: /^Add an answer before saving\.$/,
+    }),
+  ).toBeVisible();
   await expect(page.locator('img[src="x"]')).toHaveCount(0);
   await page.getByLabel('Approved answer').fill('Plain text.');
   await page.getByRole('button', { name: 'Save draft' }).click();
@@ -171,9 +173,11 @@ test('switches businesses, handles editor access and reports API failures and se
   await page.getByLabel(/business phone/i).fill('+234 801 234 5678');
   await page.getByRole('button', { name: /create business/i }).click();
   await page.goto('/dashboard/knowledge');
-  await expect(page.locator('p[role="alert"]')).toContainText(
-    'could not complete',
-  );
+  await expect(
+    page.getByRole('alert').filter({
+      hasText: /^Kleva could not complete that request\. Please try again\.$/,
+    }),
+  ).toBeVisible();
   await request.get('http://localhost:3100/test/reset');
   await signInAndCreateBusiness(page);
   await request.get('http://localhost:3100/test/expire');

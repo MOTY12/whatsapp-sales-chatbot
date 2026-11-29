@@ -1,0 +1,38 @@
+name: kleva-integration
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kleva_integration_admin
+      POSTGRES_PASSWORD: ${KLEVA_TEST_PG_PASSWORD:-kleva-integration-only}
+      POSTGRES_DB: kleva_integration_control
+    ports:
+      - '127.0.0.1:${KLEVA_TEST_PG_PORT:-55432}:5432'
+    volumes:
+      - integration_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U kleva_integration_admin -d kleva_integration_control
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory', '128mb', '--maxmemory-policy', 'noeviction', '--protected-mode', 'yes']
+    ports:
+      - '127.0.0.1:${KLEVA_TEST_REDIS_PORT:-56379}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  integration_pgdata: {}

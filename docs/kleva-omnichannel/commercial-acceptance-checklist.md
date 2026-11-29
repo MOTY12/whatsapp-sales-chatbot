@@ -11,7 +11,12 @@
 
 ## Technical evidence
 
-- [ ] Apply/revert/reapply `1760000000038` on disposable PostgreSQL.
+- [x] 2026-11-28 recovery checkpoint: disposable integration harness passed all 26 PostgreSQL/Redis suites and 151 tests on local PostgreSQL 18; migration `1760000000042` applied/rolled back/reapplied through baseline integration coverage. This is not PostgreSQL 16 Compose parity or staging evidence; see [integration environment setup](integration-environment.md).
+- [ ] Implement and verify platform operator database write bridge, action-specific permissions, recent-auth proofs, idempotency and atomic audit before enabling browser commercial mutations.
+- [ ] Implement package management UI and verify package create/approval against disposable PostgreSQL. Existing CLI access is not browser-workflow acceptance.
+- [ ] Implement and verify offer, invoice, manual payment, entitlement and activation workflows before marking their acceptance complete.
+
+- [x] Apply/revert/reapply `1760000000038` on disposable PostgreSQL as part of the migration baseline suite (local PostgreSQL 18); PostgreSQL 16 parity remains pending.
 - [ ] Prove website-only offer and readiness do not depend on Meta/WhatsApp assets.
 - [ ] Prove direct merchant table reads fail, owner acceptance works, employee/cross-tenant acceptance fails, and merchant CSRF/session gates remain enabled.
 - [ ] Prove package term changes create a new version and do not mutate existing enrollment snapshots.

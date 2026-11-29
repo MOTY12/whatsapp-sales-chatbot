@@ -18,6 +18,16 @@ describe('platform-admin API proxy', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('rejects malformed dynamic route segments before forwarding', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const response = await GET(
+      new NextRequest('http://localhost:3004/api/admin/businesses/%2fadmin'),
+      { params: Promise.resolve({ path: ['businesses', '%2fadmin'] }) },
+    );
+    expect(response.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('rejects non-allowlisted mutation origins before forwarding', async () => {
     vi.stubEnv('PLATFORM_ADMIN_BACKEND_ORIGIN', 'http://localhost:3002');
     vi.stubEnv('PLATFORM_ADMIN_PUBLIC_ORIGIN', 'http://localhost:3004');
@@ -71,6 +81,68 @@ describe('platform-admin API proxy', () => {
     expect(response.headers.getSetCookie()).toContain(
       'kleva_platform_admin_session=; Path=/; Max-Age=0; HttpOnly',
     );
+  });
+
+  it('forwards bounded JSON bodies only for an allowlisted mutation', async () => {
+    vi.stubEnv('PLATFORM_ADMIN_BACKEND_ORIGIN', 'http://localhost:3002');
+    vi.stubEnv('PLATFORM_ADMIN_PUBLIC_ORIGIN', 'http://localhost:3004');
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const response = await POST(
+      new NextRequest('http://localhost:3004/api/admin/auth/logout', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:3004',
+          'x-csrf-token': 'A'.repeat(43),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'operator requested logout' }),
+      }),
+      { params: Promise.resolve({ path: ['auth', 'logout'] }) },
+    );
+    expect(response.status).toBe(204);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.body).toBe('{"reason":"operator requested logout"}');
+    expect(new Headers(init?.headers).get('content-type')).toBe(
+      'application/json',
+    );
+  });
+
+  it('rejects oversized and malformed JSON bodies before forwarding', async () => {
+    vi.stubEnv('PLATFORM_ADMIN_BACKEND_ORIGIN', 'http://localhost:3002');
+    vi.stubEnv('PLATFORM_ADMIN_PUBLIC_ORIGIN', 'http://localhost:3004');
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const oversized = await POST(
+      new NextRequest('http://localhost:3004/api/admin/auth/logout', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:3004',
+          'x-csrf-token': 'A'.repeat(43),
+          'content-type': 'application/json',
+          'content-length': String(32 * 1024 + 1),
+        },
+        body: '{}',
+      }),
+      { params: Promise.resolve({ path: ['auth', 'logout'] }) },
+    );
+    expect(oversized.status).toBe(413);
+    expect(oversized.headers.get('cache-control')).toBe('no-store');
+
+    const malformed = await POST(
+      new NextRequest('http://localhost:3004/api/admin/auth/logout', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:3004',
+          'x-csrf-token': 'A'.repeat(43),
+          'content-type': 'application/json',
+        },
+        body: '{not-json',
+      }),
+      { params: Promise.resolve({ path: ['auth', 'logout'] }) },
+    );
+    expect(malformed.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('does not treat the automatically attached CSRF cookie as request proof', async () => {

@@ -163,13 +163,13 @@ describe('merchant analytics PostgreSQL integration', () => {
     );
     await admin.query(
       `INSERT INTO public.messages(id,"conversationId","businessId",direction,content,status,channel,"createdAt")
-       VALUES($1,$2,$3,'inbound','private test question','received','WHATSAPP',now()-interval '2 minutes'),
-             ($4,$2,$3,'inbound','another private question','received','WHATSAPP',now()-interval '1 minute')`,
+       VALUES($1,$2,$3,'inbound','private test question','received','WHATSAPP',timezone('UTC',now())-interval '2 minutes'),
+             ($4,$2,$3,'inbound','another private question','received','WHATSAPP',timezone('UTC',now())-interval '1 minute')`,
       [firstMessageId, conversationId, businessId, secondMessageId],
     );
     await admin.query(
       `INSERT INTO public.messages("conversationId","businessId",direction,content,status,channel,"createdAt")
-       SELECT $1,$2,'inbound','fixture message '||n,'received','WHATSAPP',now()-(n||' seconds')::interval
+       SELECT $1,$2,'inbound','fixture message '||n,'received','WHATSAPP',timezone('UTC',now())-(n||' seconds')::interval
        FROM generate_series(1,998) n`,
       [conversationId, businessId],
     );

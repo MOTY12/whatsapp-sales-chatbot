@@ -192,7 +192,7 @@ describe('authorized website knowledge ingestion', () => {
       0,
     ]);
     expect(page.selected).toBe(false);
-    const [discoveredDocument] = await runtime.query<
+    const [discoveredDocument] = await admin.query<
       { status: string; draft_revision_id: string | null }[]
     >(
       'SELECT status,draft_revision_id FROM public.knowledge_documents WHERE id=(SELECT document_id FROM public.website_knowledge_pages WHERE id=$1)',

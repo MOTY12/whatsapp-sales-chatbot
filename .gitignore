@@ -49,6 +49,7 @@ lerna-debug.log*
 .env.local
 .env.runtime
 .env.runtime.*
+.env.integration
 deploy/.env.compose.local
 
 # temp directory
