@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import {
   platformAdminConfig,
+  platformAdminInvoiceFeatures,
   platformAdminPackageFeatures,
 } from '../config/env';
 import { MerchantOidcClient, OidcStageFailure } from './oidc-client';
@@ -211,6 +212,89 @@ export class PlatformAdminService {
         kind: 'approval' as const,
         proof,
         packageId: reauthAttempt.package_id,
+        config,
+      };
+    }
+
+    let invoiceReauthAttempts: Array<{
+      nonce: string;
+      verifier: string;
+      operator_id: string;
+      session_hash: string;
+      invoice_id: string;
+      invoice_snapshot: Record<string, unknown>;
+      operator_issuer: string;
+      operator_subject: string;
+    }> = [];
+    try {
+      invoiceReauthAttempts = await this.database.query(
+        'SELECT * FROM public.kleva_platform_admin_invoice_reauth_consume($1,$2)',
+        [digest(states[0]), digest(binding)],
+      );
+    } catch (error) {
+      this.logger.warn({
+        event: 'platform_admin.invoice_reauthentication_lookup_failed',
+        code: databaseErrorCode(error) || undefined,
+      });
+      throw new ServiceUnavailableException(
+        'Platform sign-in is temporarily unavailable.',
+      );
+    }
+    const invoiceReauthAttempt = invoiceReauthAttempts[0];
+    if (invoiceReauthAttempt) {
+      let identity: Awaited<ReturnType<MerchantOidcClient['verifyCallback']>>;
+      try {
+        identity = await this.oidc.verifyCallback(
+          callback,
+          states[0],
+          invoiceReauthAttempt.nonce,
+          invoiceReauthAttempt.verifier,
+        );
+      } catch (error) {
+        this.logger.warn({
+          event: 'platform_admin.invoice_reauthentication_failed',
+          category:
+            error instanceof OidcStageFailure
+              ? error.category
+              : 'OIDC_CALLBACK_INVALID',
+        });
+        throw new UnauthorizedException('Recent identity verification failed.');
+      }
+      const authTime = identity.authTime;
+      const now = Math.floor(Date.now() / 1000);
+      if (
+        identity.issuer !== invoiceReauthAttempt.operator_issuer ||
+        identity.subject !== invoiceReauthAttempt.operator_subject ||
+        authTime === undefined ||
+        authTime > now + 30 ||
+        authTime < now - 300
+      ) {
+        throw new UnauthorizedException(
+          'Recent authentication could not be verified. Start invoice issuance again.',
+        );
+      }
+      const proof = token();
+      try {
+        await this.database.query(
+          'SELECT public.kleva_platform_admin_invoice_proof_issue($1,$2,$3,$4,$5::jsonb,$6)',
+          [
+            digest(proof),
+            invoiceReauthAttempt.operator_id,
+            invoiceReauthAttempt.session_hash,
+            invoiceReauthAttempt.invoice_id,
+            JSON.stringify(invoiceReauthAttempt.invoice_snapshot),
+            authTime,
+          ],
+        );
+      } catch {
+        throw new UnauthorizedException(
+          'Recent authentication could not be bound to this invoice.',
+        );
+      }
+      return {
+        kind: 'invoice_issue' as const,
+        proof,
+        invoiceId: invoiceReauthAttempt.invoice_id,
         config,
       };
     }
@@ -736,6 +820,468 @@ export class PlatformAdminService {
         price: '0',
       },
       approvalProof,
+    );
+  }
+
+  private invoicePermission(
+    principal: PlatformAdminPrincipal,
+    permission: string,
+  ) {
+    if (!principal.permissions.includes(permission))
+      throw new UnauthorizedException();
+  }
+
+  private invoiceFeatureEnabled(
+    feature: keyof ReturnType<typeof platformAdminInvoiceFeatures>,
+  ) {
+    if (!platformAdminInvoiceFeatures()[feature])
+      throw new ServiceUnavailableException(
+        'This invoice administration feature is not enabled.',
+      );
+  }
+
+  private invoiceDate(value: string | undefined, label: string) {
+    if (value === undefined || value === '') return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
+      throw new BadRequestException(`${label} must be an ISO calendar date.`);
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== value
+    )
+      throw new BadRequestException(`${label} must be an ISO calendar date.`);
+    return value;
+  }
+
+  private async invoiceDatabaseCall<T>(
+    action: string,
+    query: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await query();
+    } catch (error) {
+      const code = databaseErrorCode(error);
+      this.logger.warn({
+        event: 'platform_admin.invoice_operation_failed',
+        action,
+        code: code || undefined,
+      });
+      if (code === '42501') throw new UnauthorizedException();
+      if (code === 'P0002')
+        throw new NotFoundException('Invoice was not found.');
+      if (code === '23505')
+        throw new ConflictException(
+          'This invoice request conflicts with an existing record.',
+        );
+      if (code === '40001')
+        throw new ConflictException(
+          'The invoice changed. Refresh it and try again.',
+        );
+      if (code.startsWith('22'))
+        throw new BadRequestException('Invoice values or state are invalid.');
+      throw new ServiceUnavailableException(
+        'Invoice administration is temporarily unavailable.',
+      );
+    }
+  }
+
+  async invoices(
+    principal: PlatformAdminPrincipal,
+    query: Record<string, string | undefined>,
+  ) {
+    this.invoicePermission(principal, 'platform.invoice.read');
+    this.invoiceFeatureEnabled('readEnabled');
+    const status = query.status ?? 'ALL';
+    const page = Number(query.page ?? 1);
+    const pageSize = Number(query.pageSize ?? 25);
+    const search = query.search?.trim() || null;
+    const from = this.invoiceDate(query.from, 'Start date');
+    const to = this.invoiceDate(query.to, 'End date');
+    const overdueOnly = query.overdue === 'true';
+    if (
+      (search && search.length > 120) ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 10_000 ||
+      !Number.isInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 100 ||
+      ![
+        'ALL',
+        'DRAFT',
+        'ISSUED',
+        'PARTIALLY_PAID',
+        'PAID',
+        'OVERDUE',
+        'VOID',
+      ].includes(status) ||
+      (query.overdue !== undefined &&
+        !['true', 'false'].includes(query.overdue)) ||
+      (from && to && from > to)
+    )
+      throw new BadRequestException('Invoice filters are invalid.');
+    return this.invoiceDatabaseCall('list', async () => {
+      const rows = await this.database.query<
+        Array<{ result: Record<string, unknown> }>
+      >(
+        'SELECT public.kleva_platform_admin_invoices($1,$2,$3,$4::date,$5::date,$6,$7,$8) AS result',
+        [
+          principal.sessionDigest,
+          search,
+          status,
+          from,
+          to,
+          overdueOnly,
+          page,
+          pageSize,
+        ],
+      );
+      const result = rows[0]?.result ?? {
+        items: [],
+        total: 0,
+        page,
+        pageSize,
+      };
+      if (
+        !platformAdminInvoiceFeatures().paymentReadEnabled ||
+        !principal.permissions.includes('platform.payment.read')
+      ) {
+        result.paymentAmountsVisible = false;
+        result.items = (result.items as Array<Record<string, unknown>>).map(
+          (item) => {
+            const visible = { ...item };
+            delete visible.paid_amount;
+            delete visible.outstanding_amount;
+            return visible;
+          },
+        );
+      }
+      return result;
+    });
+  }
+
+  async invoiceEnrollments(
+    principal: PlatformAdminPrincipal,
+    searchValue?: string,
+  ) {
+    this.invoicePermission(principal, 'platform.invoice.create');
+    this.invoiceFeatureEnabled('createEnabled');
+    const search = searchValue?.trim() || null;
+    if (search && search.length > 120)
+      throw new BadRequestException('Search text is too long.');
+    return this.invoiceDatabaseCall('eligible_enrollments', async () => {
+      const rows = await this.database.query<Array<{ result: unknown[] }>>(
+        'SELECT public.kleva_platform_admin_invoice_enrollments($1,$2) AS result',
+        [principal.sessionDigest, search],
+      );
+      return rows[0]?.result ?? [];
+    });
+  }
+
+  async invoiceDetail(principal: PlatformAdminPrincipal, invoiceId: string) {
+    this.invoicePermission(principal, 'platform.invoice.read');
+    this.invoiceFeatureEnabled('readEnabled');
+    if (!uuidPattern.test(invoiceId))
+      throw new BadRequestException('Invalid invoice id.');
+    return this.invoiceDatabaseCall('detail', async () => {
+      const rows = await this.database.query<
+        Array<{ result: Record<string, unknown> }>
+      >(
+        'SELECT public.kleva_platform_admin_invoice_detail($1,$2::uuid) AS result',
+        [principal.sessionDigest, invoiceId],
+      );
+      if (!rows[0]?.result)
+        throw new NotFoundException('Invoice was not found.');
+      const result = rows[0].result;
+      if (
+        !platformAdminInvoiceFeatures().paymentReadEnabled ||
+        !principal.permissions.includes('platform.payment.read')
+      ) {
+        delete result.paidAmount;
+        delete result.outstandingAmount;
+        result.payments = null;
+      }
+      return result;
+    });
+  }
+
+  async invoicePayments(principal: PlatformAdminPrincipal, invoiceId: string) {
+    this.invoicePermission(principal, 'platform.invoice.read');
+    this.invoicePermission(principal, 'platform.payment.read');
+    this.invoiceFeatureEnabled('readEnabled');
+    this.invoiceFeatureEnabled('paymentReadEnabled');
+    if (!uuidPattern.test(invoiceId))
+      throw new BadRequestException('Invalid invoice id.');
+    return this.invoiceDatabaseCall('payments', async () => {
+      const rows = await this.database.query<Array<{ result: unknown[] }>>(
+        'SELECT public.kleva_platform_admin_invoice_payments($1,$2::uuid) AS result',
+        [principal.sessionDigest, invoiceId],
+      );
+      return rows[0]?.result ?? [];
+    });
+  }
+
+  async invoicePaymentIntents(
+    principal: PlatformAdminPrincipal,
+    invoiceId: string,
+  ) {
+    this.invoicePermission(principal, 'platform.invoice.read');
+    this.invoicePermission(principal, 'platform.billing.reconciliation.read');
+    this.invoiceFeatureEnabled('readEnabled');
+    this.invoiceFeatureEnabled('reconciliationReadEnabled');
+    if (!uuidPattern.test(invoiceId))
+      throw new BadRequestException('Invalid invoice id.');
+    return this.invoiceDatabaseCall('payment_intents', async () => {
+      const rows = await this.database.query<Array<{ result: unknown[] }>>(
+        'SELECT public.kleva_platform_admin_invoice_payment_intents($1,$2::uuid) AS result',
+        [principal.sessionDigest, invoiceId],
+      );
+      return rows[0]?.result ?? [];
+    });
+  }
+
+  async financeOverview(
+    principal: PlatformAdminPrincipal,
+    query: Record<string, string | undefined>,
+  ) {
+    this.invoicePermission(principal, 'platform.finance.read');
+    this.invoiceFeatureEnabled('financeReadEnabled');
+    const from = this.invoiceDate(query.from, 'Start date');
+    const to = this.invoiceDate(query.to, 'End date');
+    if (
+      (from && to && from > to) ||
+      (to && to > new Date().toISOString().slice(0, 10))
+    )
+      throw new BadRequestException('Finance date range is invalid.');
+    return this.invoiceDatabaseCall('finance_overview', async () => {
+      const rows = await this.database.query<
+        Array<{ result: Record<string, unknown> }>
+      >(
+        'SELECT public.kleva_platform_admin_finance_overview($1,$2::date,$3::date) AS result',
+        [principal.sessionDigest, from, to],
+      );
+      return rows[0]?.result ?? {};
+    });
+  }
+
+  async createInvoice(
+    principal: PlatformAdminPrincipal,
+    requestId: string,
+    value: unknown,
+  ) {
+    this.invoicePermission(principal, 'platform.invoice.create');
+    this.invoiceFeatureEnabled('createEnabled');
+    if (!uuidV4Pattern.test(requestId))
+      throw new BadRequestException(
+        'Idempotency-Key must be a version 4 UUID.',
+      );
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new BadRequestException('Invoice details are required.');
+    const input = value as Record<string, unknown>;
+    const expected = ['enrollmentId', 'reference', 'dueAt', 'description'];
+    if (
+      Object.keys(input).length !== expected.length ||
+      Object.keys(input).some((key) => !expected.includes(key))
+    )
+      throw new BadRequestException(
+        'Invoice details contain unsupported fields.',
+      );
+    if (
+      typeof input.enrollmentId !== 'string' ||
+      !uuidPattern.test(input.enrollmentId)
+    )
+      throw new BadRequestException('Select an eligible commercial agreement.');
+    if (
+      typeof input.reference !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9._/-]{2,79}$/.test(input.reference.trim())
+    )
+      throw new BadRequestException('Invoice reference is invalid.');
+    if (
+      typeof input.dueAt !== 'string' ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/i.test(input.dueAt) ||
+      !Number.isFinite(Date.parse(input.dueAt)) ||
+      Date.parse(input.dueAt) <= Date.now()
+    )
+      throw new BadRequestException(
+        'Due date must be a future ISO timestamp with a timezone.',
+      );
+    if (
+      typeof input.description !== 'string' ||
+      !input.description.trim() ||
+      input.description.trim().length > 1000
+    )
+      throw new BadRequestException('Invoice description is invalid.');
+    const payload = {
+      enrollmentId: input.enrollmentId,
+      reference: input.reference.trim(),
+      dueAt: new Date(input.dueAt).toISOString(),
+      description: input.description.trim(),
+    };
+    const canonical = JSON.stringify(payload);
+    return this.invoiceMutation(
+      principal,
+      'COMMERCIAL_INVOICE_CREATE',
+      requestId,
+      payload,
+      canonical,
+    );
+  }
+
+  private async invoiceMutation(
+    principal: PlatformAdminPrincipal,
+    action: 'COMMERCIAL_INVOICE_CREATE' | 'COMMERCIAL_INVOICE_ISSUE',
+    requestId: string,
+    payload: Record<string, unknown>,
+    canonical: string,
+    proof?: string,
+  ) {
+    try {
+      const rows = await this.database.query<
+        Array<{ result: Record<string, unknown> }>
+      >(
+        'SELECT public.kleva_platform_admin_invoice_mutate($1,$2,$3::uuid,$4,$5::jsonb,$6) AS result',
+        [
+          principal.sessionDigest,
+          action,
+          requestId,
+          digest(canonical),
+          canonical,
+          proof && opaquePattern.test(proof) ? digest(proof) : null,
+        ],
+      );
+      return rows[0]?.result;
+    } catch (error) {
+      const code = databaseErrorCode(error);
+      this.logger.warn({
+        event: 'platform_admin.invoice_mutation_failed',
+        action,
+        code: code || undefined,
+      });
+      if (code === '23505')
+        throw new ConflictException(
+          'This request conflicts with an existing invoice operation.',
+        );
+      if (code === 'P0002')
+        throw new NotFoundException(
+          'Invoice or commercial agreement was not found.',
+        );
+      if (code === '40001')
+        throw new ConflictException(
+          'The invoice changed. Refresh it and try again.',
+        );
+      if (code === '42501') throw new UnauthorizedException();
+      if (code.startsWith('22'))
+        throw new BadRequestException('Invoice values or state are invalid.');
+      throw new ServiceUnavailableException(
+        'Invoice administration is temporarily unavailable.',
+      );
+    }
+  }
+
+  async startInvoiceIssueReauth(
+    principal: PlatformAdminPrincipal,
+    invoiceId: string,
+  ) {
+    this.invoicePermission(principal, 'platform.invoice.issue');
+    this.invoiceFeatureEnabled('issueEnabled');
+    if (!uuidPattern.test(invoiceId))
+      throw new BadRequestException('Invalid invoice id.');
+    const config = this.config();
+    const contextRows = await this.invoiceDatabaseCall(
+      'issue_context',
+      async () =>
+        this.database.query<Array<{ result: Record<string, unknown> }>>(
+          'SELECT public.kleva_platform_admin_invoice_issue_context($1,$2::uuid) AS result',
+          [principal.sessionDigest, invoiceId],
+        ),
+    );
+    const snapshot = contextRows[0]?.result;
+    if (!snapshot)
+      throw new ConflictException(
+        'This invoice is not a draft eligible for issue.',
+      );
+    const state = token();
+    const binding = token();
+    const nonce = token();
+    const verifier = token();
+    try {
+      const authorization = await this.oidc.authorizationUrl(
+        config.redirect,
+        state,
+        nonce,
+        verifier,
+        { recentAuthentication: true },
+      );
+      await this.database.query(
+        'SELECT public.kleva_platform_admin_invoice_reauth_start($1,$2,$3,$4,$5,$6::uuid,$7::jsonb)',
+        [
+          principal.sessionDigest,
+          digest(state),
+          digest(binding),
+          nonce,
+          verifier,
+          invoiceId,
+          JSON.stringify(snapshot),
+        ],
+      );
+      return { authorizationUrl: authorization.href, binding, config };
+    } catch (error) {
+      this.logger.warn({
+        event: 'platform_admin.invoice_reauthentication_start_failed',
+        category:
+          error instanceof OidcStageFailure
+            ? error.category
+            : 'ATTEMPT_PERSIST_FAILED',
+        code: databaseErrorCode(error) || undefined,
+      });
+      throw new ServiceUnavailableException(
+        'Recent authentication is unavailable.',
+      );
+    }
+  }
+
+  async issueInvoice(
+    principal: PlatformAdminPrincipal,
+    invoiceId: string,
+    requestId: string,
+    proof: string | undefined,
+    value: unknown,
+  ) {
+    this.invoicePermission(principal, 'platform.invoice.issue');
+    this.invoiceFeatureEnabled('issueEnabled');
+    if (!uuidPattern.test(invoiceId) || !uuidV4Pattern.test(requestId))
+      throw new BadRequestException(
+        'Invoice id or idempotency key is invalid.',
+      );
+    if (proof !== undefined && !opaquePattern.test(proof))
+      throw new UnauthorizedException('Recent authentication is invalid.');
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new BadRequestException(
+        'The reviewed invoice snapshot is required.',
+      );
+    const input = value as Record<string, unknown>;
+    if (
+      Object.keys(input).length !== 2 ||
+      input.invoiceId !== invoiceId ||
+      !input.snapshot ||
+      typeof input.snapshot !== 'object' ||
+      Array.isArray(input.snapshot)
+    )
+      throw new BadRequestException(
+        'The reviewed invoice snapshot is invalid.',
+      );
+    const payload = {
+      invoiceId,
+      snapshot: input.snapshot as Record<string, unknown>,
+    };
+    const canonical = JSON.stringify(payload);
+    return this.invoiceMutation(
+      principal,
+      'COMMERCIAL_INVOICE_ISSUE',
+      requestId,
+      payload,
+      canonical,
+      proof,
     );
   }
 }

@@ -93,6 +93,7 @@ import { WebsiteKnowledgeCrawling1760000000040 } from './migrations/176000000004
 import { PaystackBilling1760000000041 } from './migrations/1760000000041-PaystackBilling';
 import { IntegrationRegressionFixes1760000000042 } from './migrations/1760000000042-IntegrationRegressionFixes';
 import { PlatformPackageAdministration1760000000043 } from './migrations/1760000000043-PlatformPackageAdministration';
+import { PlatformInvoiceAdministration1760000000044 } from './migrations/1760000000044-PlatformInvoiceAdministration';
 
 export const databaseEntities = [
   Business,
@@ -184,4 +185,5 @@ export const databaseMigrations = [
   PaystackBilling1760000000041,
   IntegrationRegressionFixes1760000000042,
   PlatformPackageAdministration1760000000043,
+  PlatformInvoiceAdministration1760000000044,
 ];

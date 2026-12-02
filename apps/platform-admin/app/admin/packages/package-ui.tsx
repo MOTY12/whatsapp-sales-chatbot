@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 type Operator = {
@@ -11,6 +11,8 @@ type Operator = {
   permissions: string[];
   packageWritesEnabled?: boolean;
   packageApprovalEnabled?: boolean;
+  invoiceReadEnabled?: boolean;
+  financeReadEnabled?: boolean;
 };
 type PackageRow = {
   id: string;
@@ -116,6 +118,7 @@ export function AdminShell({
 }) {
   const [operator, setOperator] = useState<Operator | null>(null);
   const router = useRouter();
+  const pathname = usePathname();
   useEffect(() => {
     let live = true;
     void request<Operator>('me')
@@ -142,6 +145,12 @@ export function AdminShell({
   }
   const canRead =
     operator?.permissions.includes('platform.package.read') === true;
+  const canReadInvoices =
+    operator?.invoiceReadEnabled === true &&
+    operator.permissions.includes('platform.invoice.read');
+  const canReadFinance =
+    operator?.financeReadEnabled === true &&
+    operator.permissions.includes('platform.finance.read');
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -161,7 +170,10 @@ export function AdminShell({
           </Link>
           <p className="nav-label spaced">OPERATIONS</p>
           {canRead ? (
-            <Link className="nav-link active" href="/admin/packages">
+            <Link
+              className={`nav-link${pathname.startsWith('/admin/packages') ? ' active' : ''}`}
+              href="/admin/packages"
+            >
               ◷ Commercial Packages
             </Link>
           ) : (
@@ -169,9 +181,26 @@ export function AdminShell({
               ◷ Commercial
             </span>
           )}
-          <span className="nav-link nav-disabled" aria-disabled="true">
-            ⌁ Finance
-          </span>
+          {canReadInvoices ? (
+            <Link
+              className={`nav-link${pathname.startsWith('/admin/invoices') ? ' active' : ''}`}
+              href="/admin/invoices"
+            >
+              ▤ Invoices
+            </Link>
+          ) : null}
+          {canReadFinance ? (
+            <Link
+              className={`nav-link${pathname.startsWith('/admin/finance') ? ' active' : ''}`}
+              href="/admin/finance"
+            >
+              ⌁ Finance
+            </Link>
+          ) : (
+            <span className="nav-link nav-disabled" aria-disabled="true">
+              ⌁ Finance
+            </span>
+          )}
           <span className="nav-link nav-disabled" aria-disabled="true">
             ◉ System health
           </span>

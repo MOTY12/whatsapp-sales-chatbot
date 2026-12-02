@@ -1,6 +1,6 @@
 # Kleva platform administration
 
-This is a separate Next.js application for internal platform operators. The first increment exposes a read-only overview and business directory. Commercial and finance mutations remain on the existing individually authorized PostgreSQL operator CLI because the existing SQL functions authorize `session_user`; a shared NestJS connection cannot safely impersonate a browser operator.
+This is a separate Next.js application for internal platform operators. It exposes a read-only overview and business directory, package administration, and a gated invoice/finance workspace. Financial mutations are authorized by fixed database functions against the persisted operator session; the browser cannot supply an actor ID.
 
 ## Local configuration
 
@@ -22,12 +22,12 @@ The command accepts only the reviewed role presets. The initial or recovery oper
 npm run platform-admin:operator -- revoke <operator-uuid>
 ```
 
-The last active operator with operator-management permission cannot be revoked. A user who owns a merchant account receives no operator rights automatically. The operator session uses separate opaque session and CSRF records, HttpOnly cookies, an 8-hour expiry, PKCE/state/nonce and single-use callback attempts. Google Workspace MFA enforcement remains an identity-provider deployment control; no financial browser action is exposed by this increment.
+The last active operator with operator-management permission cannot be revoked. A user who owns a merchant account receives no operator rights automatically. The operator session uses separate opaque session and CSRF records, HttpOnly cookies, an 8-hour expiry, PKCE/state/nonce and single-use callback attempts. Google Workspace MFA enforcement remains an identity-provider deployment control.
 
 ## Current boundary and next work
 
 The overview and business directory use security-definer PostgreSQL read functions. Runtime roles receive function execution only, not direct access to platform-admin tables. The functions re-check the current operator session and permissions. Finance and commercial aggregates/fields are omitted for principals without their granular read permissions.
 
-This is not the complete commercial administration milestone. Package, offer, invoice, payment, entitlement, capacity, support, notification, operations and audit workspaces are not exposed here. No payment was recorded, no package price was seeded, and no email was sent. Until a separately reviewed database authorization bridge exists, all commercial/financial writes remain in the restricted CLI.
+Invoice routes (`/admin/invoices`, `/admin/invoices/new`, `/admin/invoices/:invoiceId`) and `/admin/finance` are gated separately by feature flags and operator permissions. Invoice drafts derive their amount from an eligible agreement; issuance requires recent Google authentication bound to a stored invoice snapshot. Payment and reconciliation fields need their respective read permissions. Offer management, manual payment recording/confirmation/reversal, entitlement changes and activation remain in the restricted CLI. Feature flags default off; see `docs/kleva-omnichannel/platform-administration.md` before enabling them. No payment was recorded, no package price was seeded, and no email was sent.
 
 Run `npm run platform-admin:typecheck`, `npm run platform-admin:lint`, `npm run platform-admin:test` and `npm run platform-admin:build`. Apply migrations and integration tests only against a disposable PostgreSQL environment.

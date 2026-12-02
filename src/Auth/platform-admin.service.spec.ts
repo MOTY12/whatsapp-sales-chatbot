@@ -71,6 +71,75 @@ describe('PlatformAdminService', () => {
     expect(result).toEqual({ items: [], page: 2, pageSize: 20, total: 0 });
   });
 
+  it('rejects invalid invoice filters before a database read', async () => {
+    const prior = process.env.PLATFORM_ADMIN_INVOICE_READ_ENABLED;
+    process.env.PLATFORM_ADMIN_INVOICE_READ_ENABLED = 'true';
+    try {
+      await expect(
+        service.invoices(
+          {
+            id: 'operator-id',
+            email: null,
+            displayName: 'Auditor',
+            preset: 'PLATFORM_ADMIN',
+            permissions: ['platform.invoice.read'],
+            expiresAt: new Date().toISOString(),
+            sessionDigest: 'digest',
+          },
+          { status: 'SETTLED' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      if (prior === undefined)
+        delete process.env.PLATFORM_ADMIN_INVOICE_READ_ENABLED;
+      else process.env.PLATFORM_ADMIN_INVOICE_READ_ENABLED = prior;
+    }
+  });
+
+  it('creates invoices only from validated agreement details, never a client amount', async () => {
+    const prior = process.env.PLATFORM_ADMIN_INVOICE_CREATE_ENABLED;
+    process.env.PLATFORM_ADMIN_INVOICE_CREATE_ENABLED = 'true';
+    query.mockResolvedValue([
+      {
+        result: {
+          invoiceId: 'a0000000-0000-4000-8000-000000000001',
+          status: 'DRAFT',
+        },
+      },
+    ]);
+    try {
+      const payload = {
+        enrollmentId: 'b0000000-0000-4000-8000-000000000001',
+        reference: 'INV-100',
+        dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+        description: 'Pilot service invoice',
+      };
+      await service.createInvoice(
+        {
+          id: 'operator-id',
+          email: null,
+          displayName: 'Billing operator',
+          preset: 'PLATFORM_ADMIN',
+          permissions: ['platform.invoice.create'],
+          expiresAt: new Date().toISOString(),
+          sessionDigest: 'digest',
+        },
+        'c0000000-0000-4000-8000-000000000001',
+        payload,
+      );
+      const calls = query.mock.calls as unknown as Array<[string, unknown[]]>;
+      const args = calls[0][1];
+      expect(args[1]).toBe('COMMERCIAL_INVOICE_CREATE');
+      expect(JSON.parse(String(args[4]))).toEqual(payload);
+      expect(JSON.parse(String(args[4]))).not.toHaveProperty('amount');
+    } finally {
+      if (prior === undefined)
+        delete process.env.PLATFORM_ADMIN_INVOICE_CREATE_ENABLED;
+      else process.env.PLATFORM_ADMIN_INVOICE_CREATE_ENABLED = prior;
+    }
+  });
+
   it('requires UUIDv4 idempotency keys for package mutations', async () => {
     const prior = process.env.PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED;
     process.env.PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED = 'true';

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import type { Server } from 'node:http';
@@ -15,6 +15,7 @@ import {
 } from '../../apps/merchant-dashboard/node_modules/playwright';
 import { AuthModule } from '../../src/Auth/auth.module';
 import { createIntegrationDatabase } from './postgres';
+import { seedTenant } from './fixtures';
 import { clientId, clientSecret, startIdentityProvider } from './oidc-fixture';
 
 jest.setTimeout(120_000);
@@ -102,6 +103,13 @@ describe('platform admin package browser acceptance', () => {
       PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED: 'true',
       PLATFORM_ADMIN_PACKAGE_RECENT_AUTH_ENABLED: 'true',
       PLATFORM_ADMIN_PACKAGE_APPROVAL_ENABLED: 'true',
+      PLATFORM_ADMIN_INVOICE_READ_ENABLED: 'true',
+      PLATFORM_ADMIN_INVOICE_CREATE_ENABLED: 'true',
+      PLATFORM_ADMIN_INVOICE_ISSUE_ENABLED: 'true',
+      PLATFORM_ADMIN_INVOICE_RECENT_AUTH_ENABLED: 'true',
+      PLATFORM_ADMIN_PAYMENT_READ_ENABLED: 'true',
+      PLATFORM_ADMIN_RECONCILIATION_READ_ENABLED: 'true',
+      PLATFORM_ADMIN_FINANCE_READ_ENABLED: 'true',
       REDIS_URL: process.env.KLEVA_TEST_REDIS_URL ?? 'redis://127.0.0.1:56379',
       KLEVA_NEXT_DIST_DIR: `.next-platform-admin-e2e-${process.pid}`,
     };
@@ -128,6 +136,12 @@ describe('platform admin package browser acceptance', () => {
           'platform.package.create',
           'platform.package.version.create',
           'platform.package.approve',
+          'platform.invoice.read',
+          'platform.invoice.create',
+          'platform.invoice.issue',
+          'platform.payment.read',
+          'platform.billing.reconciliation.read',
+          'platform.finance.read',
         ],
       ],
     );
@@ -341,6 +355,95 @@ describe('platform admin package browser acceptance', () => {
         [saved.id],
       ),
     ).rejects.toMatchObject({ code: '55000' });
+
+    const invoiceBusiness = await seedTenant(migrator, 2);
+    const [invoiceEnrollment] = await migrator.query<Array<{ id: string }>>(
+      `INSERT INTO public.commercial_pilot_enrollments(
+         business_id,package_version_id,package_key,package_version,package_name,
+         agreed_price,currency,pilot_days,channels,allowances,per_request_ai_tokens,
+         support_coverage,agreement_version,status,offer_key,offered_by,approved_by,
+         approved_at,pilot_start_at,pilot_end_at
+       )
+       SELECT $1,v.id,p.package_key,v.version,v.name,v.proposed_price,v.currency,
+         v.pilot_days,v.channels,v.allowances,v.per_request_ai_tokens,v.support_coverage,
+         'browser-fixture-v1','APPROVED',$2,'controlled-test-fixture','controlled-test-fixture',
+         now(),now(),now()+make_interval(days=>v.pilot_days)
+       FROM public.commercial_pilot_package_versions v
+       JOIN public.commercial_pilot_packages p ON p.id=v.package_id
+       WHERE p.id=$3 AND v.version=2
+       RETURNING id`,
+      [invoiceBusiness.business.id, randomUUID(), saved.id],
+    );
+    expect(invoiceEnrollment?.id).toBeTruthy();
+    await ownerPage.goto(`${frontendOrigin}/admin/invoices`);
+    await ownerPage
+      .getByRole('heading', { name: 'Invoices', exact: true })
+      .waitFor();
+    await ownerPage.getByRole('link', { name: 'Create invoice' }).click();
+    await ownerPage
+      .getByLabel('Approved commercial agreement')
+      .selectOption(invoiceEnrollment.id);
+    await ownerPage.getByText(/Agreed amount: NGN 14,500\.50/).waitFor();
+    const invoiceReference = `WEB-${randomBytes(4).toString('hex')}`;
+    await ownerPage.getByLabel('Invoice reference').fill(invoiceReference);
+    await ownerPage
+      .getByLabel('Due date')
+      .fill(new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 16));
+    await ownerPage
+      .getByLabel('Description')
+      .fill('Browser acceptance invoice draft.');
+    await ownerPage
+      .getByRole('button', { name: 'Create invoice draft' })
+      .click();
+    await ownerPage
+      .getByRole('heading', { name: invoiceReference, exact: true })
+      .waitFor();
+    await ownerPage.getByText(/INVOICE\s·\sDRAFT/).waitFor();
+    await ownerPage.getByText('NGN 14,500.50').first().waitFor();
+    const [draftInvoice] = await migrator.query<
+      Array<{
+        id: string;
+        amount: string;
+        status: string;
+        issued_by: string | null;
+      }>
+    >(
+      'SELECT id,amount::text,status,issued_by FROM public.commercial_pilot_invoices WHERE invoice_reference=$1',
+      [invoiceReference],
+    );
+    expect(draftInvoice).toMatchObject({
+      amount: '14500.50',
+      status: 'DRAFT',
+      issued_by: null,
+    });
+    await ownerPage
+      .getByRole('button', { name: 'Review and issue invoice' })
+      .click();
+    await ownerPage.waitForURL(
+      (url) => new URL(url).searchParams.get('issue') === 'ready',
+    );
+    await ownerPage
+      .getByText(/Review the agreement and invoice amount below/)
+      .waitFor();
+    await ownerPage
+      .getByRole('button', { name: 'Confirm and issue invoice' })
+      .click();
+    await ownerPage.getByText(/INVOICE\s·\sISSUED/).waitFor();
+    const [issuedInvoice] = await migrator.query<
+      Array<{ status: string; issued_by: string | null }>
+    >(
+      'SELECT status,issued_by FROM public.commercial_pilot_invoices WHERE id=$1',
+      [draftInvoice.id],
+    );
+    expect(issuedInvoice).toEqual({
+      status: 'ISSUED',
+      issued_by: `platform_operator:${ownerId}`,
+    });
+    await ownerPage.goto(`${frontendOrigin}/admin/finance`);
+    await ownerPage
+      .getByRole('heading', { name: 'Finance overview' })
+      .waitFor();
+    await ownerPage.getByText('Issued invoice value').waitFor();
 
     const readonlyContext = await browser.newContext();
     try {

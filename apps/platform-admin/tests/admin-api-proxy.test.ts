@@ -367,4 +367,63 @@ describe('platform-admin API proxy', () => {
     const [, init] = fetchMock.mock.calls[0];
     expect(new Headers(init?.headers).has('idempotency-key')).toBe(false);
   });
+
+  it('allows invoice reads only on the explicit invoice allowlist', async () => {
+    vi.stubEnv('PLATFORM_ADMIN_BACKEND_ORIGIN', 'http://localhost:3002');
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ items: [] }));
+    const response = await GET(
+      new NextRequest('http://localhost:3004/api/admin/invoices'),
+      { params: Promise.resolve({ path: ['invoices'] }) },
+    );
+    expect(response.status).toBe(200);
+    const invalid = await GET(
+      new NextRequest('http://localhost:3004/api/admin/invoices/not-a-uuid'),
+      { params: Promise.resolve({ path: ['invoices', 'not-a-uuid'] }) },
+    );
+    expect(invalid.status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('forwards invoice issue proof only from the HttpOnly cookie and clears it after use', async () => {
+    vi.stubEnv('PLATFORM_ADMIN_BACKEND_ORIGIN', 'http://localhost:3002');
+    vi.stubEnv('PLATFORM_ADMIN_PUBLIC_ORIGIN', 'https://admin.example.test');
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        Response.json({ invoiceId: 'invoice', status: 'ISSUED' }),
+      );
+    const response = await POST(
+      new NextRequest(
+        'https://admin.example.test/api/admin/invoices/123e4567-e89b-42d3-a456-426614174000/issue',
+        {
+          method: 'POST',
+          headers: {
+            origin: 'https://admin.example.test',
+            'x-csrf-token': 'A'.repeat(43),
+            'idempotency-key': '123e4567-e89b-42d3-a456-426614174002',
+            'content-type': 'application/json',
+            cookie: `__Host-kleva_platform_admin_approval=${'B'.repeat(43)}`,
+          },
+          body: JSON.stringify({
+            invoiceId: '123e4567-e89b-42d3-a456-426614174000',
+            snapshot: {},
+          }),
+        },
+      ),
+      {
+        params: Promise.resolve({
+          path: ['invoices', '123e4567-e89b-42d3-a456-426614174000', 'issue'],
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    const [, init] = fetchMock.mock.calls[0];
+    const headers = new Headers(init?.headers);
+    expect(headers.get('x-approval-proof')).toBe('B'.repeat(43));
+    expect(response.headers.getSetCookie().join(';')).toContain(
+      '__Host-kleva_platform_admin_approval=; Path=/; Max-Age=0',
+    );
+  });
 });

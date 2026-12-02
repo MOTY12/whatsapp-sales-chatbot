@@ -47,6 +47,30 @@ export function platformAdminPackageFeatures(env = process.env) {
   };
 }
 
+/** Financial surfaces and invoice writes remain explicitly gated at rollout. */
+export function platformAdminInvoiceFeatures(env = process.env) {
+  const recentAuthenticationEnabled = flag(
+    env,
+    'PLATFORM_ADMIN_INVOICE_RECENT_AUTH_ENABLED',
+    false,
+  );
+  return {
+    readEnabled: flag(env, 'PLATFORM_ADMIN_INVOICE_READ_ENABLED', false),
+    createEnabled: flag(env, 'PLATFORM_ADMIN_INVOICE_CREATE_ENABLED', false),
+    issueEnabled:
+      flag(env, 'PLATFORM_ADMIN_INVOICE_ISSUE_ENABLED', false) &&
+      recentAuthenticationEnabled,
+    paymentReadEnabled: flag(env, 'PLATFORM_ADMIN_PAYMENT_READ_ENABLED', false),
+    reconciliationReadEnabled: flag(
+      env,
+      'PLATFORM_ADMIN_RECONCILIATION_READ_ENABLED',
+      false,
+    ),
+    financeReadEnabled: flag(env, 'PLATFORM_ADMIN_FINANCE_READ_ENABLED', false),
+    recentAuthenticationEnabled,
+  };
+}
+
 function port(env: NodeJS.ProcessEnv, name: string, fallback: number) {
   const value = env[name]?.trim() ?? String(fallback);
   const parsed = Number(value);

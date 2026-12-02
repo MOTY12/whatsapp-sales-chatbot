@@ -36,7 +36,9 @@ export async function GET(request: NextRequest) {
       safeLocation.origin !== request.nextUrl.origin ||
       !(
         ['/admin', '/'].includes(safeLocation.pathname) ||
-        /^\/admin\/packages\/[0-9a-f-]{36}$/i.test(safeLocation.pathname)
+        /^\/admin\/(?:packages|invoices)\/[0-9a-f-]{36}$/i.test(
+          safeLocation.pathname,
+        )
       )
     )
       throw new Error('Unexpected callback redirect');

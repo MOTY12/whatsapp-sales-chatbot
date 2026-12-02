@@ -4,6 +4,28 @@ import { ApiError, api } from '@/lib/api';
 import { acceptCommercialOffer, startBillingCheckout } from '../actions';
 import styles from './commercial.module.css';
 
+function minorUnits(value: string) {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  // numeric(14,2) stays within Number's safe-integer range after conversion to
+  // cents; concatenate digits to avoid floating point rounding.
+  return Number(`${whole}${fraction.padEnd(2, '0')}`);
+}
+
+function outstandingAmount(amount: string, paid: string) {
+  const total = minorUnits(amount);
+  const settled = minorUnits(paid);
+  if (
+    total === null ||
+    settled === null ||
+    !Number.isSafeInteger(total) ||
+    !Number.isSafeInteger(settled) ||
+    settled > total
+  ) return 'Unavailable';
+  const balance = total - settled;
+  return `${Math.floor(balance / 100)}.${String(balance % 100).padStart(2, '0')}`;
+}
+
 function date(value: string | null | undefined) {
   return value ? value.slice(0, 10) : 'Not set';
 }
@@ -273,6 +295,7 @@ export default async function CommercialPage({
                       <th>Reference</th>
                       <th>Amount</th>
                       <th>Paid</th>
+                      <th>Outstanding</th>
                       <th>Due</th>
                       <th>Status</th>
                       <th>Payment</th>
@@ -288,6 +311,10 @@ export default async function CommercialPage({
                         <td>
                           {invoice.currency} {invoice.paid_amount}
                         </td>
+                        <td>
+                          {invoice.currency}{' '}
+                          {outstandingAmount(invoice.amount, invoice.paid_amount)}
+                        </td>
                         <td>{date(invoice.due_at)}</td>
                         <td>{invoice.status}</td>
                         <td>
@@ -296,7 +323,10 @@ export default async function CommercialPage({
                             ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(
                               invoice.status,
                             ) &&
-                            invoice.paid_amount !== invoice.amount && (
+                            minorUnits(invoice.paid_amount) !== null &&
+                            minorUnits(invoice.amount) !== null &&
+                            minorUnits(invoice.paid_amount)! <
+                              minorUnits(invoice.amount)! && (
                               <form
                                 action={startBillingCheckout}
                                 className={styles.checkoutForm}

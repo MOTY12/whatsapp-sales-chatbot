@@ -11,6 +11,8 @@ type Operator = {
   preset: string;
   permissions: string[];
   expiresAt: string;
+  invoiceReadEnabled?: boolean;
+  financeReadEnabled?: boolean;
 };
 type Overview = {
   totalBusinesses: number;
@@ -158,17 +160,31 @@ export default function AdminPage() {
               <span aria-hidden="true">◷</span> Commercial
             </span>
           )}
-          <span className="nav-link nav-disabled" aria-disabled="true">
-            <span aria-hidden="true">⌁</span> Finance <small>CLI</small>
-          </span>
+          {operator?.invoiceReadEnabled &&
+          operator.permissions.includes('platform.invoice.read') ? (
+            <Link className="nav-link" href="/admin/invoices">
+              <span aria-hidden="true">▤</span> Invoices
+            </Link>
+          ) : null}
+          {operator?.financeReadEnabled &&
+          operator.permissions.includes('platform.finance.read') ? (
+            <Link className="nav-link" href="/admin/finance">
+              <span aria-hidden="true">⌁</span> Finance
+            </Link>
+          ) : (
+            <span className="nav-link nav-disabled" aria-disabled="true">
+              <span aria-hidden="true">⌁</span> Finance
+            </span>
+          )}
           <span className="nav-link nav-disabled" aria-disabled="true">
             <span aria-hidden="true">◉</span> System health
           </span>
           <div className="sidebar-note">
             <strong>Restricted access</strong>
             <p>
-              Package administration is available to explicitly authorized
-              operators. Finance and system health tools are unavailable.
+              Commercial and invoice actions require explicit operator
+              permissions. Financial features remain disabled until their
+              server-side rollout flags are enabled.
             </p>
           </div>
         </nav>
@@ -269,9 +285,9 @@ export default function AdminPage() {
           </div>
           <div>
             <span>Data access</span>
-            <strong>Read only</strong>
+            <strong>Controlled actions</strong>
             <small>
-              Financial mutations require operator CLI authorization
+              Invoice access follows explicit permissions and rollout flags
             </small>
           </div>
         </section>

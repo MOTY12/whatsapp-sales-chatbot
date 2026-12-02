@@ -19,6 +19,7 @@ import {
 import type { Request, Response } from 'express';
 import {
   platformAdminConfig,
+  platformAdminInvoiceFeatures,
   platformAdminPackageFeatures,
 } from '../config/env';
 import { cookie } from './auth.guards';
@@ -142,6 +143,24 @@ export class PlatformAdminController {
         );
         return;
       }
+      if (result.kind === 'invoice_issue') {
+        response.cookie(names.approval, result.proof, {
+          httpOnly: true,
+          secure: config.secureCookies,
+          sameSite: 'strict',
+          path: '/',
+          maxAge: 2 * 60 * 1000,
+        });
+        response.setHeader('Referrer-Policy', 'no-referrer');
+        response.redirect(
+          303,
+          new URL(
+            `/admin/invoices/${result.invoiceId}?issue=ready`,
+            config.publicOrigin,
+          ).href,
+        );
+        return;
+      }
       const options = {
         httpOnly: true,
         secure: config.secureCookies,
@@ -211,6 +230,13 @@ export class PlatformAdminController {
       expiresAt: principal.expiresAt,
       packageWritesEnabled: platformAdminPackageFeatures().writesEnabled,
       packageApprovalEnabled: platformAdminPackageFeatures().approvalEnabled,
+      invoiceReadEnabled: platformAdminInvoiceFeatures().readEnabled,
+      invoiceCreateEnabled: platformAdminInvoiceFeatures().createEnabled,
+      invoiceIssueEnabled: platformAdminInvoiceFeatures().issueEnabled,
+      paymentReadEnabled: platformAdminInvoiceFeatures().paymentReadEnabled,
+      financeReadEnabled: platformAdminInvoiceFeatures().financeReadEnabled,
+      reconciliationReadEnabled:
+        platformAdminInvoiceFeatures().reconciliationReadEnabled,
     };
   }
 
@@ -346,6 +372,127 @@ export class PlatformAdminController {
     });
     response.setHeader('Referrer-Policy', 'no-referrer');
     return { authorizationUrl: result.authorizationUrl };
+  }
+
+  @Get('finance/overview')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  financeOverview(
+    @Req() request: PlatformAdminRequest,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    return this.platform.financeOverview(adminPrincipal(request), query);
+  }
+
+  @Get('invoices/enrollments')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  invoiceEnrollments(
+    @Req() request: PlatformAdminRequest,
+    @Query('search') search?: string,
+  ) {
+    return this.platform.invoiceEnrollments(adminPrincipal(request), search);
+  }
+
+  @Get('invoices')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  invoices(
+    @Req() request: PlatformAdminRequest,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    return this.platform.invoices(adminPrincipal(request), query);
+  }
+
+  @Get('invoices/:invoiceId')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  invoiceDetail(
+    @Req() request: PlatformAdminRequest,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.platform.invoiceDetail(adminPrincipal(request), invoiceId);
+  }
+
+  @Get('invoices/:invoiceId/payments')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  invoicePayments(
+    @Req() request: PlatformAdminRequest,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.platform.invoicePayments(adminPrincipal(request), invoiceId);
+  }
+
+  @Get('invoices/:invoiceId/payment-intents')
+  @UseGuards(PlatformAdminSessionGuard)
+  @Header('Cache-Control', 'no-store')
+  invoicePaymentIntents(
+    @Req() request: PlatformAdminRequest,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.platform.invoicePaymentIntents(
+      adminPrincipal(request),
+      invoiceId,
+    );
+  }
+
+  @Post('invoices')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  createInvoice(
+    @Req() request: PlatformAdminRequest,
+    @Headers('idempotency-key') requestId: string,
+    @Body() body: unknown,
+  ) {
+    return this.platform.createInvoice(
+      adminPrincipal(request),
+      requestId,
+      body,
+    );
+  }
+
+  @Post('invoices/:invoiceId/issue/reauth')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  async startInvoiceIssueReauth(
+    @Req() request: PlatformAdminRequest,
+    @Param('invoiceId') invoiceId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.platform.startInvoiceIssueReauth(
+      adminPrincipal(request),
+      invoiceId,
+    );
+    const names = platformCookieNames(result.config.secureCookies);
+    response.cookie(names.binding, result.binding, {
+      httpOnly: true,
+      secure: result.config.secureCookies,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 5 * 60 * 1000,
+    });
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    return { authorizationUrl: result.authorizationUrl };
+  }
+
+  @Post('invoices/:invoiceId/issue')
+  @UseGuards(PlatformAdminSessionGuard, PlatformAdminCsrfGuard)
+  @Header('Cache-Control', 'no-store')
+  issueInvoice(
+    @Req() request: PlatformAdminRequest,
+    @Param('invoiceId') invoiceId: string,
+    @Headers('idempotency-key') requestId: string,
+    @Headers('x-approval-proof') approvalProof: string,
+    @Body() body: unknown,
+  ) {
+    return this.platform.issueInvoice(
+      adminPrincipal(request),
+      invoiceId,
+      requestId,
+      approvalProof,
+      body,
+    );
   }
 }
 

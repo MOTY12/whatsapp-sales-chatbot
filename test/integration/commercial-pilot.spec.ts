@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { seedTenant } from './fixtures';
 import { applyMigrations, createIntegrationDatabase } from './postgres';
@@ -234,6 +234,164 @@ describe('commercial website pilot and manual billing', () => {
       'SELECT public.kleva_commercial_approve($1,$2::timestamptz)',
       [offerId, new Date(Date.now() - 1000).toISOString()],
     );
+
+    const [platformOperator] = await admin.query<{ id: string }[]>(
+      'SELECT public.kleva_platform_operator_provision($1,$2,$3,$4,$5) AS id',
+      [
+        'https://accounts.google.com/',
+        'invoice-admin',
+        'invoice-admin@example.test',
+        'Invoice Admin',
+        'PLATFORM_ADMIN',
+      ],
+    );
+    const invoicePermissions = [
+      'platform.invoice.read',
+      'platform.invoice.create',
+      'platform.invoice.issue',
+      'platform.payment.read',
+      'platform.billing.reconciliation.read',
+      'platform.finance.read',
+    ];
+    await admin.query(
+      'SELECT public.kleva_platform_operator_permissions_set($1,$2::text[])',
+      [platformOperator.id, invoicePermissions],
+    );
+    const hashValue = (value: string) =>
+      createHash('sha256').update(value).digest('hex');
+    const sessionHash = hashValue(randomBytes(32).toString('base64url'));
+    const csrfHash = hashValue(randomBytes(32).toString('base64url'));
+    await runtime.query(
+      'SELECT public.kleva_platform_admin_session_issue($1,$2,$3,$4,$5,$6)',
+      [
+        'https://accounts.google.com/',
+        'invoice-admin',
+        'invoice-admin@example.test',
+        'Invoice Admin',
+        sessionHash,
+        csrfHash,
+      ],
+    );
+    const draftPayload = {
+      enrollmentId: offerId,
+      reference: `PLAT-${randomUUID()}`,
+      dueAt: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+      description: 'Platform-admin integration invoice',
+    };
+    const draftCanonical = JSON.stringify(draftPayload);
+    const createRequestId = randomUUID();
+    const [draftResult] = await runtime.query<
+      { result: { invoiceId: string; status: string } }[]
+    >(
+      'SELECT public.kleva_platform_admin_invoice_mutate($1,$2,$3,$4,$5::jsonb,NULL) AS result',
+      [
+        sessionHash,
+        'COMMERCIAL_INVOICE_CREATE',
+        createRequestId,
+        hashValue(draftCanonical),
+        draftCanonical,
+      ],
+    );
+    expect(draftResult.result.status).toBe('DRAFT');
+    const [draftReplay] = await runtime.query<
+      { result: { invoiceId: string; status: string } }[]
+    >(
+      'SELECT public.kleva_platform_admin_invoice_mutate($1,$2,$3,$4,$5::jsonb,NULL) AS result',
+      [
+        sessionHash,
+        'COMMERCIAL_INVOICE_CREATE',
+        createRequestId,
+        hashValue(draftCanonical),
+        draftCanonical,
+      ],
+    );
+    expect(draftReplay.result).toEqual(draftResult.result);
+    await expect(
+      runtime.query(
+        'SELECT public.kleva_platform_admin_invoice_mutate($1,$2,$3,$4,$5::jsonb,NULL)',
+        [
+          sessionHash,
+          'COMMERCIAL_INVOICE_CREATE',
+          createRequestId,
+          hashValue(`${draftCanonical} `),
+          `${draftCanonical} `,
+        ],
+      ),
+    ).rejects.toMatchObject({ code: '23505' });
+    const [draft] = await admin.query<
+      { amount: string; status: string; issued_by: string | null }[]
+    >(
+      'SELECT amount::text,status,issued_by FROM public.commercial_pilot_invoices WHERE id=$1',
+      [draftResult.result.invoiceId],
+    );
+    expect(draft).toMatchObject({
+      amount: '12000.00',
+      status: 'DRAFT',
+      issued_by: null,
+    });
+    const [invoiceList] = await runtime.query<
+      { result: { items: Array<{ id: string }>; total: number } }[]
+    >(
+      "SELECT public.kleva_platform_admin_invoices($1,NULL,'DRAFT',NULL,NULL,false,1,25) AS result",
+      [sessionHash],
+    );
+    expect(invoiceList.result.items.map((item) => item.id)).toContain(
+      draftResult.result.invoiceId,
+    );
+    const [issueContext] = await runtime.query<
+      { result: Record<string, unknown> }[]
+    >(
+      'SELECT public.kleva_platform_admin_invoice_issue_context($1,$2) AS result',
+      [sessionHash, draftResult.result.invoiceId],
+    );
+    const proof = randomBytes(32).toString('base64url');
+    await runtime.query(
+      'SELECT public.kleva_platform_admin_invoice_proof_issue($1,$2,$3,$4,$5::jsonb,$6)',
+      [
+        hashValue(proof),
+        platformOperator.id,
+        sessionHash,
+        draftResult.result.invoiceId,
+        JSON.stringify(issueContext.result),
+        Math.floor(Date.now() / 1000),
+      ],
+    );
+    const issuePayload = {
+      invoiceId: draftResult.result.invoiceId,
+      snapshot: issueContext.result,
+    };
+    const issueCanonical = JSON.stringify(issuePayload);
+    const issueRequestId = randomUUID();
+    const [issued] = await runtime.query<{ result: { status: string } }[]>(
+      'SELECT public.kleva_platform_admin_invoice_mutate($1,$2,$3,$4,$5::jsonb,$6) AS result',
+      [
+        sessionHash,
+        'COMMERCIAL_INVOICE_ISSUE',
+        issueRequestId,
+        hashValue(issueCanonical),
+        issueCanonical,
+        hashValue(proof),
+      ],
+    );
+    expect(issued.result.status).toBe('ISSUED');
+    const [issueReplay] = await runtime.query<{ result: { status: string } }[]>(
+      'SELECT public.kleva_platform_admin_invoice_mutate($1,$2,$3,$4,$5::jsonb,NULL) AS result',
+      [
+        sessionHash,
+        'COMMERCIAL_INVOICE_ISSUE',
+        issueRequestId,
+        hashValue(issueCanonical),
+        issueCanonical,
+      ],
+    );
+    expect(issueReplay.result.status).toBe('ISSUED');
+    await expect(
+      runtime.query(
+        "SELECT public.kleva_platform_admin_invoices($1,NULL,'ALL',NULL,NULL,false,1,25)",
+        ['0'.repeat(64)],
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
     const [invoice] = await operator.query<{ invoice_id: string }[]>(
       'SELECT public.kleva_commercial_invoice_create($1,$2,$3::timestamptz,$4) AS invoice_id',
       [

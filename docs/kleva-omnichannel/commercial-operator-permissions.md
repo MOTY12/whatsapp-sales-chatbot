@@ -2,15 +2,15 @@
 
 Commercial operations are separate from `kleva_pilot_operator_*`, which only approves WhatsApp AI pilot enrollments. Commercial operators use one individually named PostgreSQL login `kleva_commercial_operator_<name>` and receive only reviewed permission groups. Do not use the HTTP runtime, merchant role, identity role, migration role, or a shared application login as an operator.
 
-| Permission group | Allowed operations |
-| --- | --- |
-| `kleva_commercial_package_manager` | Create a package/version and approve a package version |
-| `kleva_commercial_enrollment_manager` | Create an offer, approve an owner-accepted offer, activate commercial state after payment/entitlement checks |
-| `kleva_commercial_invoice_manager` | Draft and issue invoices |
-| `kleva_commercial_payment_recorder` | Record externally received payment claims |
-| `kleva_commercial_payment_confirmer` | Confirm received payments and reverse a confirmed payment with a reason |
-| `kleva_commercial_entitlement_manager` | Provision the accepted allowance snapshot idempotently |
-| `kleva_commercial_capacity_manager` | Set pilot capacity and maximum usage allocations |
+| Permission group                       | Allowed operations                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `kleva_commercial_package_manager`     | Create a package/version and approve a package version                                                       |
+| `kleva_commercial_enrollment_manager`  | Create an offer, approve an owner-accepted offer, activate commercial state after payment/entitlement checks |
+| `kleva_commercial_invoice_manager`     | Draft and issue invoices                                                                                     |
+| `kleva_commercial_payment_recorder`    | Record externally received payment claims                                                                    |
+| `kleva_commercial_payment_confirmer`   | Confirm received payments and reverse a confirmed payment with a reason                                      |
+| `kleva_commercial_entitlement_manager` | Provision the accepted allowance snapshot idempotently                                                       |
+| `kleva_commercial_capacity_manager`    | Set pilot capacity and maximum usage allocations                                                             |
 
 The migration revokes default `PUBLIC` execution and grants each function only to its matching group if that group exists. Functions check membership with `pg_has_role(session_user, ..., 'member')`; naming a login with the operator prefix does not grant authority. Group roles are created by `deploy/role-bootstrap.sql`. A database administrator must create each login and grant only the required groups, e.g. `GRANT kleva_commercial_invoice_manager TO kleva_commercial_operator_<name>;`. Use `INHERIT` for the operator login and a unique strong credential held by the operator. Keep database access private and rotate/revoke the individual login when access ends.
 
@@ -28,4 +28,10 @@ Package receipts are unique per operator/action/request UUID and store the canon
 
 Package HTTP writes remain opt-in via `PLATFORM_ADMIN_PACKAGE_WRITES_ENABLED`. Approval additionally requires `PLATFORM_ADMIN_PACKAGE_RECENT_AUTH_ENABLED` and `PLATFORM_ADMIN_PACKAGE_APPROVAL_ENABLED`; every flag defaults false. Approval reauth is bound to one operator session and package version, checks fresh provider `auth_time` plus issuer/subject, state, nonce and PKCE, and stores only a two-minute proof digest. Controlled fixture tests cover replay, resource binding and subject switching. Do not enable production approval until the real identity provider's fresh-auth response has been verified in staging.
 
-This bridge is limited to commercial package create/version/approve and package reads. Offer management, invoice/payment browser actions, entitlement provisioning, commercial activation and capacity changes remain outside this feature and continue through the existing restricted CLI where applicable. Never grant the platform HTTP runtime a `kleva_commercial_*` group membership.
+## Platform invoice browser actions
+
+Migration `1760000000044` adds explicit `platform.invoice.read`, `platform.invoice.create`, `platform.invoice.issue`, `platform.payment.read`, and `platform.billing.reconciliation.read` permissions. `platform.finance.read` remains independently controlled. Existing operators receive none of these permissions automatically. Assign a reviewed least-privilege set with `permissions-set`; the database records the change and revokes current sessions. Runtime browser requests do not receive membership in any `kleva_commercial_*` role.
+
+The `/admin/invoices` workspace can create a draft only for an eligible accepted/approved commercial agreement; amount/currency come from its immutable agreed terms. Invoice issuance is a separate permission and requires fresh OIDC authentication with issuer/subject and `auth_time` validation, a single-use database proof bound to the invoice snapshot, and a final state check. Mutations persist action receipts and audit history atomically and support conflict-checked idempotent retries. Payment and reconciliation views use distinct permission checks. Feature flags default off; details are in [platform administration](platform-administration.md).
+
+Offer management, payment recording/confirmation/reversal, entitlement provisioning, commercial activation and capacity changes remain in the individually authorized CLI. Never grant the platform HTTP runtime a `kleva_commercial_*` group membership.

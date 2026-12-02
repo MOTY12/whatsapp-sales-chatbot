@@ -42,8 +42,8 @@ Rollback is only suitable before any Paystack payment has been recorded. The mig
 
 ## Operational limitations and approvals
 
-- The current platform-admin browser remains read-only; no billing mutation or finance workspace was added.
-- The merchant page has a hosted checkout action, but no subscription plan selector, invoice PDF, detailed payment-intent polling/return page, billing analytics, top-up workflow, or cancellation controls.
+- The platform-admin app has gated invoice creation/issuance and finance/reconciliation visibility under PLATFORM-001. It cannot confirm or reverse payments; the Paystack reconciliation worker remains authoritative for hosted payment settlement.
+- The merchant page has a hosted checkout action and exact invoice outstanding balance. The platform has a gated finance overview and invoice reconciliation detail under PLATFORM-001; these are read-only regarding settlement and do not replace the worker's verified Paystack reconciliation. There is no subscription plan selector, invoice PDF, detailed merchant payment-intent polling/return page, top-up workflow, or cancellation controls.
 - This implementation handles payment verification and invoice settlement only. Commercial activation and entitlement provisioning still follow the separately approved manual PILOT-001 process.
 - There are no approved prices, tax treatment, recurring terms, refund/chargeback policy, usage rates, or overdue service-restriction policy in code. Product, finance, legal/accounting and operational approvals are required.
 - Never describe a transaction as delivered to Kleva until a verified Paystack response reconciles it. Provider settlement/reversal events and finance investigation procedures are not yet implemented.

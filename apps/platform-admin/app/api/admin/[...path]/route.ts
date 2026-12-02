@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
-const GET_ROUTES = new Set(['me', 'overview', 'businesses', 'packages']);
-const POST_ROUTES = new Set(['auth/logout', 'packages']);
+const GET_ROUTES = new Set([
+  'me',
+  'overview',
+  'businesses',
+  'packages',
+  'finance/overview',
+]);
+const POST_ROUTES = new Set(['auth/logout', 'packages', 'invoices']);
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_BODY_BYTES = 32 * 1024;
@@ -104,19 +110,46 @@ async function proxy(
     UUID.test(path[3]) &&
     path[4] === 'approval' &&
     path[5] === 'reauth';
+  const invoiceListPath = path.length === 1 && path[0] === 'invoices';
+  const invoiceEnrollmentsPath =
+    path.length === 2 && path[0] === 'invoices' && path[1] === 'enrollments';
+  const invoiceDetailPath =
+    path.length === 2 && path[0] === 'invoices' && UUID.test(path[1]);
+  const invoiceSubresourceReadPath =
+    path.length === 3 &&
+    path[0] === 'invoices' &&
+    UUID.test(path[1]) &&
+    ['payments', 'payment-intents'].includes(path[2]);
+  const invoiceIssuePath =
+    path.length === 3 &&
+    path[0] === 'invoices' &&
+    UUID.test(path[1]) &&
+    path[2] === 'issue';
+  const invoiceIssueReauthPath =
+    path.length === 4 &&
+    path[0] === 'invoices' &&
+    UUID.test(path[1]) &&
+    path[2] === 'issue' &&
+    path[3] === 'reauth';
   if (
     !(
       request.method === 'GET' &&
       (GET_ROUTES.has(endpoint) ||
         packageReadPath ||
-        packageSubresourceReadPath)
+        packageSubresourceReadPath ||
+        invoiceListPath ||
+        invoiceEnrollmentsPath ||
+        invoiceDetailPath ||
+        invoiceSubresourceReadPath)
     ) &&
     !(
       request.method === 'POST' &&
       (POST_ROUTES.has(endpoint) ||
         packageVersionsPath ||
         packageApprovalPath ||
-        packageReauthPath)
+        packageReauthPath ||
+        invoiceIssuePath ||
+        invoiceIssueReauthPath)
     )
   ) {
     return NextResponse.json({ message: 'Not found.' }, { status: 404 });
@@ -166,7 +199,11 @@ async function proxy(
         );
       }
       headers.set('X-CSRF-Token', csrf);
-      if (endpoint !== 'auth/logout' && !packageReauthPath) {
+      if (
+        endpoint !== 'auth/logout' &&
+        !packageReauthPath &&
+        !invoiceIssueReauthPath
+      ) {
         const idempotencyKey = request.headers.get('idempotency-key') ?? '';
         if (
           !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -177,15 +214,16 @@ async function proxy(
         }
         headers.set('Idempotency-Key', idempotencyKey);
       }
-      if (packageApprovalPath) {
+      if (packageApprovalPath || invoiceIssuePath) {
         const secure =
           process.env.PLATFORM_ADMIN_PUBLIC_ORIGIN?.startsWith('https://') ===
           true;
         const proofName = `${secure ? '__Host-' : ''}kleva_platform_admin_approval`;
         const proof = request.cookies.get(proofName)?.value ?? '';
-        if (!/^[A-Za-z0-9_-]{43}$/.test(proof))
+        if (packageApprovalPath && !/^[A-Za-z0-9_-]{43}$/.test(proof))
           return errorResponse('Recent authentication is required.', 403);
-        headers.set('X-Approval-Proof', proof);
+        if (/^[A-Za-z0-9_-]{43}$/.test(proof))
+          headers.set('X-Approval-Proof', proof);
       }
     }
     let body: string | undefined;
@@ -223,7 +261,7 @@ async function proxy(
     for (const cookie of upstream.headers.getSetCookie()) {
       response.headers.append('Set-Cookie', cookie);
     }
-    if (packageApprovalPath) {
+    if (packageApprovalPath || invoiceIssuePath) {
       const secure =
         process.env.PLATFORM_ADMIN_PUBLIC_ORIGIN?.startsWith('https://') ===
         true;

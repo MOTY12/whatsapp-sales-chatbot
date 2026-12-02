@@ -28,6 +28,11 @@ const permissions = new Set([
   'platform.package.create',
   'platform.package.version.create',
   'platform.package.approve',
+  'platform.invoice.read',
+  'platform.invoice.create',
+  'platform.invoice.issue',
+  'platform.payment.read',
+  'platform.billing.reconciliation.read',
 ]);
 
 async function run() {

@@ -1,5 +1,7 @@
 # Manual pilot invoice and payment runbook
 
+Authorized platform operators may use the gated dashboard at `/admin/invoices` to prepare invoice drafts and issue them after fresh Google authentication. The database derives amount/currency from the accepted commercial agreement and records operator attribution and idempotency receipts. Drafts are not payable. Use `/admin/finance` for recorded totals and authorized reconciliation visibility. These screens do not confirm or reverse payments; follow the restricted-operator steps below for settlement recording.
+
 These are internal operational records for pilot collection. They are not legally reviewed tax invoices and do not charge a customer. Simulated test references are not payment confirmations.
 
 ## Before operating

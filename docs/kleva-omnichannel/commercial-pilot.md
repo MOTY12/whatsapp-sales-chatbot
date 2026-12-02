@@ -23,6 +23,7 @@ The existing WhatsApp enrollment and `MerchantPilotService` are unchanged. A com
 - `GET /merchant/businesses/:businessId/commercial/readiness`
 - `POST /merchant/businesses/:businessId/commercial/offers/:offerId/accept` with a UUID `requestKey`; owner role and CSRF/session checks are enforced.
 - Dashboard page: `/dashboard/commercial` (“Plan & Billing”), with offer details, explicit owner acceptance, allowance summary, operational invoice history, confirmed payments and a backend-derived checklist.
+- Platform operators now have a feature-gated invoice workspace for agreement-backed draft creation, recent-auth invoice issuance, invoice detail/audit, separately permissioned payment/reconciliation visibility, and a read-only finance overview (migration `1760000000044`). Merchant invoice history shows exact outstanding balances; Paystack checkout remains available only for issued unpaid invoices when server-side billing settings permit it.
 
 Readiness checks persisted business profile, published knowledge, assistant configuration, completed Playground use, widget/domain state, commercial acceptance/approval, payment, entitlement provisioning, and WhatsApp connection/pilot approval only for WhatsApp packages. Team invitations and product catalog relevance are shown as optional. Widget installation is not marked verified because no backend installation signal exists. Release gates are always reported as outstanding until a release process supplies evidence. Readiness does not enable AI.
 
@@ -36,7 +37,7 @@ Product owner and counsel must approve the agreement version and text, public pa
 
 The expiry job changes commercial state and preserves history, but no service restriction policy has been approved or wired to website/WhatsApp AI execution. It therefore does not claim to suspend customer support or disable AI. Define that policy and add explicit channel execution gates before using expiry as a production restriction.
 
-There is no operator dashboard, email notification workflow, invoice PDF/tax invoice, automated collection, financial accounting, support assignment UI, complete onboarding activation checklist, or automatic renewal. Existing merchant accounts and live flows are not changed by these records.
+There is no invoice PDF/tax invoice, email notification workflow, automated collection, financial accounting, support assignment UI, complete onboarding activation checklist, or automatic renewal. Browser invoice surfaces remain disabled until each feature flag and permission is explicitly enabled after validation. Existing merchant accounts and live flows are not changed by these records.
 
 ## Release boundary
 
